@@ -370,6 +370,14 @@ export interface BoardMeta {
   tags: string[];
   favourite: boolean;
   thumb: string | null;
+  /**
+   * When the thumbnail was generated. Null means there isn't one yet.
+   *
+   * Separate from `modifiedAt` because thumbnail staleness is its own
+   * question: inferring it from the board's modified time regenerates on every
+   * save, including saves that changed nothing visible.
+   */
+  thumbAt?: number | null;
 }
 
 // ---------------------------------------------------------------------------

@@ -29,6 +29,15 @@ export function setImageHrefResolver(fn: ImageHrefResolver): void {
   hrefResolver = fn;
 }
 
+/**
+ * The current resolver, so a caller that swaps it temporarily can put the
+ * previous one back. SVG export does exactly this; without a getter it could
+ * only restore the default, silently clobbering a resolver set by a host app.
+ */
+export function getImageHrefResolver(): ImageHrefResolver {
+  return hrefResolver;
+}
+
 export const imageUtil: ShapeUtil<ImageShape> = {
   type: 'image',
   filled: true,
