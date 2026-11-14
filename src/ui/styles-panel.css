@@ -1,0 +1,181 @@
+/*
+ * Contextual style panel. Chrome only: every colour, radius, font and motion
+ * value comes from the --ui-* tokens in styles/tokens.css, so light, dark and
+ * high-contrast all follow the tokens without any rules here.
+ */
+
+.styles-panel {
+  position: absolute;
+  z-index: 5;
+  box-sizing: border-box;
+  width: 240px;
+  max-width: calc(100% - 24px);
+  max-height: calc(100% - 24px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  background: var(--ui-panel);
+  color: var(--ui-text);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius);
+  box-shadow: var(--ui-shadow);
+  font: 13px/1.3 var(--ui-font);
+}
+
+/* Explicit, because the display rules above would otherwise override [hidden]. */
+.styles-panel[hidden],
+.styles-panel .sp-group[hidden],
+.styles-panel .sp-mixed[hidden] {
+  display: none;
+}
+
+.styles-panel .sp-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.styles-panel .sp-group + .sp-group {
+  padding-top: 10px;
+  border-top: 1px solid var(--ui-border);
+}
+
+.styles-panel .sp-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin: 0;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ui-text-muted);
+}
+
+.styles-panel .sp-mixed {
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--ui-accent);
+}
+
+.styles-panel .sp-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+.styles-panel .sp-btn {
+  min-width: 28px;
+  height: 28px;
+  padding: 0 8px;
+  font: inherit;
+  color: var(--ui-text);
+  background: var(--ui-panel-alt);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-sm);
+  cursor: pointer;
+  transition:
+    background var(--ui-dur) var(--ui-ease),
+    border-color var(--ui-dur) var(--ui-ease);
+}
+
+.styles-panel .sp-btn:hover {
+  border-color: var(--ui-border-strong);
+}
+
+.styles-panel .sp-btn[aria-pressed='true'] {
+  color: var(--ui-accent-text);
+  background: var(--ui-accent);
+  border-color: var(--ui-accent);
+}
+
+/* Mixed across the selection: no solid highlight, a dashed accent outline instead. */
+.styles-panel .sp-btn[aria-pressed='mixed'] {
+  border-style: dashed;
+  border-color: var(--ui-accent);
+}
+
+.styles-panel .sp-action {
+  flex: 1 1 auto;
+}
+
+.styles-panel .sp-bold {
+  font-weight: 700;
+}
+
+.styles-panel .sp-italic {
+  font-style: italic;
+  font-family: var(--ui-font-serif);
+}
+
+/* Palette swatch. The colour comes from --sw, set inline to var(--t-<name>). */
+.styles-panel .sp-swatch {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  background: var(--sw);
+  border: 1px solid var(--ui-border-strong);
+  border-radius: 50%;
+  cursor: pointer;
+  transition: box-shadow var(--ui-dur) var(--ui-ease);
+}
+
+.styles-panel .sp-swatch[aria-pressed='true'] {
+  box-shadow:
+    0 0 0 2px var(--ui-panel),
+    0 0 0 4px var(--ui-accent);
+}
+
+.styles-panel .sp-hex,
+.styles-panel .sp-number,
+.styles-panel .sp-select {
+  box-sizing: border-box;
+  height: 28px;
+  min-width: 0;
+  padding: 0 8px;
+  font: inherit;
+  color: var(--ui-text);
+  background: var(--ui-panel-alt);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-sm);
+}
+
+.styles-panel .sp-hex {
+  flex: 1 1 96px;
+  font-family: var(--ui-font-mono);
+}
+
+.styles-panel .sp-hex[aria-invalid='true'] {
+  border-color: var(--ui-danger);
+}
+
+.styles-panel .sp-number {
+  flex: 0 0 64px;
+}
+
+.styles-panel .sp-select {
+  flex: 1 1 110px;
+}
+
+.styles-panel .sp-range-row {
+  align-items: center;
+  flex-wrap: nowrap;
+}
+
+.styles-panel .sp-range {
+  flex: 1 1 auto;
+  accent-color: var(--ui-accent);
+}
+
+.styles-panel .sp-output {
+  flex: 0 0 44px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: var(--ui-text-muted);
+}

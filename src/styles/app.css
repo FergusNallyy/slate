@@ -1,0 +1,272 @@
+/* App shell. Panels own their own CSS files; this is layout and reset only. */
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  overflow: hidden;
+  overscroll-behavior: none;
+  background: var(--ui-bg);
+  color: var(--ui-text);
+  font-family: var(--ui-font);
+  font-size: 13px;
+  -webkit-font-smoothing: antialiased;
+}
+
+#app {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  /* One full-height row for the canvas. The topbar gets its own `auto` row
+     ahead of this one when it lands in Wave 5. minmax(0, 1fr) rather than 1fr
+     so the canvas can shrink below its content size instead of overflowing. */
+  grid-template-rows: minmax(0, 1fr);
+  isolation: isolate;
+}
+
+.canvas-host {
+  position: relative;
+  overflow: hidden;
+  background: var(--ui-canvas);
+  touch-action: none;
+  /* The canvas is the focus target for keyboard-driven selection. */
+  outline: none;
+}
+
+.canvas-host canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* Stacking order of the three layers; see render/renderer.ts. */
+.canvas-host canvas[data-layer='static'] {
+  z-index: 1;
+}
+.canvas-host canvas[data-layer='active'] {
+  z-index: 2;
+}
+.canvas-host canvas[data-layer='overlay'] {
+  z-index: 3;
+}
+
+/* Text editing happens in a positioned contenteditable above the canvas. */
+.text-editor {
+  position: absolute;
+  z-index: 4;
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  outline: none;
+  resize: none;
+  transform-origin: 0 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+:focus-visible {
+  outline: 2px solid var(--ui-accent);
+  outline-offset: 2px;
+}
+
+/* Dev HUD — becomes the real perf HUD in Wave 5. */
+.dev-hud {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  z-index: 10;
+  padding: 8px 10px;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-panel);
+  color: var(--ui-text);
+  box-shadow: var(--ui-shadow);
+  font: 11px/1.5 var(--ui-font-mono);
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.dev-hud-keys {
+  color: var(--ui-text-muted);
+}
+
+/* Navigation bar — Back / Forward / Find my work.
+   A proper toolbar replaces this in Wave 5. */
+.nav-bar {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius);
+  background: var(--ui-panel);
+  box-shadow: var(--ui-shadow);
+}
+
+.nav-btn {
+  min-width: 30px;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-panel-alt);
+  color: var(--ui-text);
+  font: 12px/1 var(--ui-font);
+  cursor: pointer;
+  transition: background var(--ui-dur) var(--ui-ease);
+}
+
+.nav-btn:hover:not(:disabled) {
+  background: var(--ui-accent);
+  color: var(--ui-accent-text);
+  border-color: var(--ui-accent);
+}
+
+.nav-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.nav-status {
+  max-width: 240px;
+  overflow: hidden;
+  color: var(--ui-text-muted);
+  font: 11px/1 var(--ui-font-mono);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Tool palette — temporary; Wave 5's chrome agent owns the real toolbar. */
+.toolbar {
+  position: absolute;
+  top: 50%;
+  left: 10px;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius);
+  background: var(--ui-panel);
+  box-shadow: var(--ui-shadow);
+  transform: translateY(-50%);
+}
+
+.tool-btn {
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--ui-radius-sm);
+  background: transparent;
+  color: var(--ui-text);
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+  transition: background var(--ui-dur) var(--ui-ease);
+}
+
+.tool-btn:hover {
+  background: var(--ui-panel-alt);
+}
+
+.tool-btn.is-active {
+  background: var(--ui-accent);
+  border-color: var(--ui-accent);
+  color: var(--ui-accent-text);
+}
+
+/* Transient status message. */
+.toast {
+  position: absolute;
+  bottom: 24px;
+  left: 50%;
+  z-index: 20;
+  padding: 8px 14px;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius);
+  background: var(--ui-panel);
+  color: var(--ui-text);
+  box-shadow: var(--ui-shadow);
+  font-size: 12px;
+  opacity: 0;
+  pointer-events: none;
+  transform: translate(-50%, 8px);
+  transition: opacity var(--ui-dur) var(--ui-ease), transform var(--ui-dur) var(--ui-ease);
+}
+
+.toast.is-visible {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+/* Tidy menu — temporary; Wave 5's chrome agent owns the real menus. */
+.tidy-menu {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  z-index: 12;
+  transform: translateX(-50%);
+}
+
+.tidy-list {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  min-width: 250px;
+  max-height: 70vh;
+  overflow-y: auto;
+  padding: 4px;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius);
+  background: var(--ui-panel);
+  box-shadow: var(--ui-shadow);
+}
+
+.tidy-item {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: 6px 10px;
+  border: none;
+  border-radius: var(--ui-radius-sm);
+  background: transparent;
+  color: var(--ui-text);
+  font: 12px/1.3 var(--ui-font);
+  text-align: left;
+  cursor: pointer;
+}
+
+.tidy-item:hover:not(:disabled) {
+  background: var(--ui-accent);
+  color: var(--ui-accent-text);
+}
+
+.tidy-item:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.tidy-item kbd {
+  color: var(--ui-text-muted);
+  font: 11px/1 var(--ui-font-mono);
+}
+
+.tidy-item:hover:not(:disabled) kbd {
+  color: var(--ui-accent-text);
+}

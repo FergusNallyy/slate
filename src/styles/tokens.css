@@ -1,0 +1,176 @@
+/*
+ * Design tokens. FROZEN — owned by the director.
+ *
+ * Two families:
+ *   --ui-*      chrome: toolbars, panels, menus. Used by CSS only.
+ *   --t-*       palette tokens shapes reference as `t:<name>`. Read into a
+ *               lookup table once per theme change by ui/theme.ts.
+ *
+ * Every --t-* name here must appear in PALETTE_TOKENS in ui/theme.ts.
+ * Light is the default; dark overrides below. `[data-theme]` on <html> wins over
+ * the media query so an explicit choice beats the OS setting.
+ */
+
+:root {
+  color-scheme: light;
+
+  /* -- shape palette ------------------------------------------------- */
+  --t-ink: #1a1a1e;
+  --t-inkMuted: #6b6b76;
+  --t-surface: #ffffff;
+  --t-surfaceAlt: #f4f4f6;
+  --t-grid: #c9c9d2;
+  /* A real token so `t:transparent` resolves instead of falling back to grey.
+     Shapes default to an unfilled look via fillStyle:'none', but the fill
+     colour still has to resolve to something valid. */
+  --t-transparent: rgb(0 0 0 / 0%);
+
+  --t-accent1: #2f6fed;
+  --t-accent2: #2aa198;
+  --t-accent3: #19a974;
+  --t-accent4: #7a5af5;
+  --t-accent5: #d9480f;
+  --t-accent6: #e03131;
+  --t-accent7: #c2255c;
+  --t-accent8: #f08c00;
+  --t-accent9: #5c7cfa;
+  --t-accent10: #0b7285;
+  --t-accent11: #495057;
+  --t-accent12: #846358;
+
+  /* -- chrome -------------------------------------------------------- */
+  --ui-bg: #f7f7f9;
+  --ui-canvas: #fbfbfd;
+  --ui-panel: #ffffff;
+  --ui-panel-alt: #f2f2f5;
+  --ui-border: #dededf;
+  --ui-border-strong: #c2c2c8;
+  --ui-text: #1a1a1e;
+  --ui-text-muted: #70707b;
+  --ui-accent: #2f6fed;
+  --ui-accent-text: #ffffff;
+  --ui-selection: #2f6fed;
+  --ui-selection-fill: rgb(47 111 237 / 10%);
+  --ui-guide: #e8590c;
+  --ui-danger: #e03131;
+  --ui-shadow: 0 1px 2px rgb(0 0 0 / 6%), 0 8px 24px rgb(0 0 0 / 8%);
+
+  /* -- metrics ------------------------------------------------------- */
+  --ui-radius: 10px;
+  --ui-radius-sm: 6px;
+  --ui-gap: 8px;
+  --ui-toolbar-size: 44px;
+  --ui-font: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Inter, sans-serif;
+  --ui-font-mono: ui-monospace, 'Cascadia Code', Consolas, monospace;
+  --ui-font-hand: 'Segoe Print', 'Comic Sans MS', ui-rounded, cursive;
+  --ui-font-serif: ui-serif, Georgia, 'Times New Roman', serif;
+
+  /* -- motion -------------------------------------------------------- */
+  --ui-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ui-dur: 180ms;
+  --tidy-dur: 220ms;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    color-scheme: dark;
+
+    --t-ink: #ececf1;
+    --t-inkMuted: #9a9aa6;
+    --t-surface: #1b1b20;
+    --t-surfaceAlt: #26262d;
+    --t-grid: #3a3a44;
+    --t-transparent: rgb(0 0 0 / 0%);
+
+    --t-accent1: #6d9bff;
+    --t-accent2: #4fd1c5;
+    --t-accent3: #4ade80;
+    --t-accent4: #a78bfa;
+    --t-accent5: #fb923c;
+    --t-accent6: #f87171;
+    --t-accent7: #f472b6;
+    --t-accent8: #fbbf24;
+    --t-accent9: #93acff;
+    --t-accent10: #45b6cc;
+    --t-accent11: #b4b4bd;
+    --t-accent12: #c4a08f;
+
+    --ui-bg: #121216;
+    --ui-canvas: #16161b;
+    --ui-panel: #1e1e24;
+    --ui-panel-alt: #26262d;
+    --ui-border: #32323b;
+    --ui-border-strong: #45454f;
+    --ui-text: #ececf1;
+    --ui-text-muted: #9a9aa6;
+    --ui-accent: #6d9bff;
+    --ui-accent-text: #0e0e12;
+    --ui-selection: #6d9bff;
+    --ui-selection-fill: rgb(109 155 255 / 14%);
+    --ui-guide: #ff922b;
+    --ui-danger: #f87171;
+    --ui-shadow: 0 1px 2px rgb(0 0 0 / 40%), 0 8px 24px rgb(0 0 0 / 45%);
+  }
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+
+  --t-ink: #ececf1;
+  --t-inkMuted: #9a9aa6;
+  --t-surface: #1b1b20;
+  --t-surfaceAlt: #26262d;
+  --t-grid: #3a3a44;
+  --t-transparent: rgb(0 0 0 / 0%);
+
+  --t-accent1: #6d9bff;
+  --t-accent2: #4fd1c5;
+  --t-accent3: #4ade80;
+  --t-accent4: #a78bfa;
+  --t-accent5: #fb923c;
+  --t-accent6: #f87171;
+  --t-accent7: #f472b6;
+  --t-accent8: #fbbf24;
+  --t-accent9: #93acff;
+  --t-accent10: #45b6cc;
+  --t-accent11: #b4b4bd;
+  --t-accent12: #c4a08f;
+
+  --ui-bg: #121216;
+  --ui-canvas: #16161b;
+  --ui-panel: #1e1e24;
+  --ui-panel-alt: #26262d;
+  --ui-border: #32323b;
+  --ui-border-strong: #45454f;
+  --ui-text: #ececf1;
+  --ui-text-muted: #9a9aa6;
+  --ui-accent: #6d9bff;
+  --ui-accent-text: #0e0e12;
+  --ui-selection: #6d9bff;
+  --ui-selection-fill: rgb(109 155 255 / 14%);
+  --ui-guide: #ff922b;
+  --ui-danger: #f87171;
+  --ui-shadow: 0 1px 2px rgb(0 0 0 / 40%), 0 8px 24px rgb(0 0 0 / 45%);
+}
+
+/* High contrast: stronger borders and pure-contrast ink, both themes. */
+:root[data-contrast='high'] {
+  --t-ink: #000000;
+  --t-grid: #8a8a94;
+  --ui-border: #000000;
+  --ui-border-strong: #000000;
+}
+
+:root[data-theme='dark'][data-contrast='high'] {
+  --t-ink: #ffffff;
+  --t-grid: #6a6a76;
+  --ui-border: #ffffff;
+  --ui-border-strong: #ffffff;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --ui-dur: 0ms;
+    --tidy-dur: 0ms;
+  }
+}
