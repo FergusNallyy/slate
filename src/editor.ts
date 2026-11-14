@@ -128,6 +128,14 @@ export interface Editor {
   /** Run `fn` as one undo entry. Sugar over history.batch. */
   batch<T>(label: string, fn: () => T): T;
 
+  /**
+   * Undo / redo. Prefer these over `history.undo()` directly: they settle any
+   * in-flight layout animation first, which is what stops an undo during a
+   * tidy from skipping the tidy and undoing the operation before it.
+   */
+  undo(): void;
+  redo(): void;
+
   /** Transient banner, e.g. "Tidied 42 shapes". */
   toast(message: string): void;
 

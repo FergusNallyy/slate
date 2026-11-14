@@ -826,7 +826,7 @@ export function createSelectTool(): Tool {
         case 'rotate':
           // Frames of the gesture merged into one entry; undo restores the
           // pre-drag state (and removes an alt-drag duplicate).
-          if (cur.applied) editor.history.undo();
+          if (cur.applied) editor.undo();
           endActive(editor);
           return;
         case 'marquee':

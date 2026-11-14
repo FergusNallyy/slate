@@ -235,6 +235,45 @@ function cancelRunning(store: Store): void {
   if (finish) finish();
 }
 
+/**
+ * Finish any in-flight layout animation for `store` immediately, jumping to the
+ * final positions and committing its single history entry.
+ *
+ * Call this BEFORE undo/redo. While an animation is in flight the operation has
+ * no history entry yet — the entry is written when it settles — so an undo
+ * during that window silently undoes the PREVIOUS operation instead. In testing
+ * that deleted nine shapes rather than reverting a tidy.
+ *
+ * The window is only ~220ms at 60fps, but requestAnimationFrame is frozen while
+ * a tab is hidden, so backgrounding the app mid-animation leaves the document
+ * half-written with no undo entry for an unbounded time. Settling on
+ * visibilitychange (see installLayoutSettleGuards) closes that hole too.
+ */
+export function settlePendingLayout(store: Store): void {
+  cancelRunning(store);
+}
+
+/** True while an animation is in flight for this store. */
+export function hasPendingLayout(store: Store): boolean {
+  return running.get(store) !== undefined;
+}
+
+/**
+ * Settle pending animations when the page is hidden, so a backgrounded tab
+ * never sits in a half-animated state with no undo entry. Returns a disposer.
+ */
+export function installLayoutSettleGuards(store: Store): () => void {
+  const onHide = (): void => {
+    if (document.visibilityState === 'hidden') settlePendingLayout(store);
+  };
+  document.addEventListener('visibilitychange', onHide);
+  window.addEventListener('pagehide', onHide);
+  return () => {
+    document.removeEventListener('visibilitychange', onHide);
+    window.removeEventListener('pagehide', onHide);
+  };
+}
+
 function prefersReducedMotion(): boolean {
   try {
     return typeof globalThis.matchMedia === 'function' && globalThis.matchMedia('(prefers-reduced-motion: reduce)').matches;

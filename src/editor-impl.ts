@@ -19,6 +19,7 @@ import type { Editor, NavLevel, Selection } from '@/editor';
 import { createCamera, scaleOf, withScale, zoomAt } from '@/core/camera';
 import { rectIntersects, rectContains, toLocal } from '@/core/geometry';
 import { getShapeUtil, hasShapeUtil } from '@/render/shapes';
+import { settlePendingLayout } from '@/layout/animate';
 import {
   cameraForBounds,
   createCameraHistory,
@@ -464,6 +465,21 @@ export function createEditor(opts: EditorOpts): Editor & { attachTools(tools: To
 
     batch(label, fn) {
       return history.batch(label, fn);
+    },
+
+    undo() {
+      // A layout animation writes its history entry only when it settles, so
+      // undoing mid-flight would skip past the operation and undo whatever
+      // came before it. Settle first; then undo means what the user expects.
+      settlePendingLayout(store);
+      history.undo();
+      renderer.invalidate('all');
+    },
+
+    redo() {
+      settlePendingLayout(store);
+      history.redo();
+      renderer.invalidate('all');
     },
 
     toast(message) {

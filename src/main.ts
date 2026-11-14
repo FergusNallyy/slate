@@ -39,6 +39,7 @@ import { createArrowTool, installArrowSync } from '@/tools/arrow';
 import { mountStylesPanel } from '@/ui/styles-panel';
 import { getAssetStore } from '@/io/assets';
 import { installLiveTidy, runTidy, TIDY_MENU } from '@/layout/live-tidy';
+import { installLayoutSettleGuards } from '@/layout/animate';
 import { setImageProvider } from '@/render/shapes/image';
 
 import type { Editor } from '@/editor';
@@ -157,6 +158,9 @@ function boot(): void {
   // Live tidy: opt-in per frame, re-tidies a frame's contents shortly after
   // you stop editing inside it. Off unless a frame sets liveTidy.
   installLiveTidy(editor);
+  // A hidden tab freezes rAF, so a backgrounded animation would otherwise sit
+  // unfinished with no undo entry for it.
+  installLayoutSettleGuards(store);
   buildTidyMenu(app, editor);
 
   buildToolbar(app, editor, tools, shapeTool);
@@ -383,8 +387,8 @@ function wireGlobalKeys(
       return;
     }
     if (mod && e.key.toLowerCase() === 'z') {
-      if (e.shiftKey) editor.history.redo();
-      else editor.history.undo();
+      if (e.shiftKey) editor.redo();
+      else editor.undo();
       renderer.invalidate('all');
       e.preventDefault();
       return;
