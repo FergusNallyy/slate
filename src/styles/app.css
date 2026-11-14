@@ -270,3 +270,51 @@ body {
 .tidy-item:hover:not(:disabled) kbd {
   color: var(--ui-accent-text);
 }
+
+/* Board gallery overlay — fills the window above the canvas. */
+.library-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  overflow: auto;
+  background: var(--ui-bg);
+}
+
+.library-overlay[hidden] {
+  display: none;
+}
+
+/* Save state. Deliberately visible: a failed save must never be silent. */
+.save-status {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  z-index: 15;
+  padding: 5px 10px;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-panel);
+  color: var(--ui-text-muted);
+  box-shadow: var(--ui-shadow);
+  font: 11px/1.4 var(--ui-font);
+  pointer-events: none;
+}
+
+.save-status:empty {
+  display: none;
+}
+
+.save-status[data-tone='ok'] {
+  color: var(--ui-text-muted);
+}
+
+.save-status[data-tone='busy'] {
+  color: var(--ui-text);
+}
+
+.save-status[data-tone='error'] {
+  max-width: 420px;
+  border-color: var(--ui-danger);
+  color: var(--ui-danger);
+  font-weight: 600;
+}

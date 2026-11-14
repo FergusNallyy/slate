@@ -40,6 +40,14 @@ import { mountStylesPanel } from '@/ui/styles-panel';
 import { getAssetStore } from '@/io/assets';
 import { installLiveTidy, runTidy, TIDY_MENU } from '@/layout/live-tidy';
 import { installLayoutSettleGuards } from '@/layout/animate';
+import { createTauriBoardFs, createTauriAssetSink, isTauri } from '@/io/fs-tauri';
+import { createBrowserBoardFs } from '@/io/fs-browser';
+import { createAssetStore, setAssetStore } from '@/io/assets';
+import { createAutosave, checkRecovery, describeRecovery, type Autosave, type SaveState } from '@/io/autosave';
+import { queueThumbnail } from '@/io/thumbs';
+import { mountLibrary } from '@/ui/library';
+import type { BoardFs } from '@/io/fs';
+import type { BoardId } from '@/core/types';
 import { setImageProvider } from '@/render/shapes/image';
 
 import type { Editor } from '@/editor';
@@ -171,9 +179,160 @@ function boot(): void {
   store.setCamera(createCamera(0, 0, 1));
   renderer.start();
 
+  // -- storage -------------------------------------------------------------
+  // The desktop shell writes real files; a plain browser tab falls back to
+  // IndexedDB so `npm run dev` works without Tauri.
+  const fs = isTauri() ? createTauriBoardFs() : createBrowserBoardFs();
+  if (isTauri()) setAssetStore(createAssetStore({ sink: createTauriAssetSink() }));
+
+  const session = createBoardSession({ app, host, editor, fs, toast });
+  void session.start();
+
   Object.assign(window as unknown as Record<string, unknown>, {
-    slate: { store, history, renderer, theme, editor, tools },
+    slate: { store, history, renderer, theme, editor, tools, fs, session },
   });
+}
+
+// ---------------------------------------------------------------------------
+// Board session — gallery, open, autosave, crash recovery.
+// ---------------------------------------------------------------------------
+
+interface SessionOpts {
+  app: HTMLElement;
+  host: HTMLElement;
+  editor: Editor;
+  fs: BoardFs;
+  toast: { show(msg: string): void };
+}
+
+function createBoardSession(opts: SessionOpts) {
+  const { app, host, editor, fs, toast } = opts;
+  const { store } = editor;
+
+  let autosave: Autosave | null = null;
+  let gallery: { destroy(): void } | null = null;
+  let currentBoard: BoardId | null = null;
+
+  const overlay = document.createElement('div');
+  overlay.className = 'library-overlay';
+  overlay.hidden = true;
+  app.appendChild(overlay);
+
+  const status = document.createElement('div');
+  status.className = 'save-status';
+  status.setAttribute('role', 'status');
+  app.appendChild(status);
+
+  function showSaveState(state: SaveState): void {
+    switch (state.status) {
+      case 'saving':
+        status.textContent = 'Saving…';
+        status.dataset.tone = 'busy';
+        break;
+      case 'saved':
+        status.textContent = 'Saved';
+        status.dataset.tone = 'ok';
+        break;
+      case 'dirty':
+        status.textContent = 'Unsaved changes';
+        status.dataset.tone = 'busy';
+        break;
+      case 'error':
+        // A failed save must be loud. Silently failing to save is the worst
+        // thing this app could do.
+        status.textContent =
+          state.error.kind === 'conflict'
+            ? 'Not saved — this board changed elsewhere'
+            : `Not saved — ${state.error.message}`;
+        status.dataset.tone = 'error';
+        toast.show(status.textContent);
+        break;
+      default:
+        status.textContent = '';
+        status.dataset.tone = '';
+    }
+  }
+
+  async function openBoard(id: BoardId): Promise<void> {
+    // Flush the board we are leaving before touching the next one.
+    if (autosave) {
+      await autosave.flush().catch(() => undefined);
+      autosave.dispose();
+      autosave = null;
+    }
+
+    let doc = await fs.load(id);
+
+    // Crash recovery: a journal newer than the saved file means the previous
+    // session died with unsaved work.
+    const meta = (await fs.list()).find((m) => m.id === id);
+    const offer = await checkRecovery(fs, id, meta?.modifiedAt ?? 0);
+    if (offer && window.confirm(describeRecovery(offer))) {
+      doc = offer.doc;
+      toast.show('Recovered unsaved changes');
+    } else if (offer) {
+      await fs.clearJournal(id).catch(() => undefined);
+    }
+
+    store.load(doc);
+    currentBoard = id;
+    document.title = `${doc.title} — Slate`;
+    editor.zoomToFit();
+
+    autosave = createAutosave({
+      store,
+      fs,
+      // Never write mid-gesture: the document is in an intermediate state.
+      isBusy: () => editor.tools.pointer !== null && document.querySelector('.canvas-host:active') !== null,
+      onState: showSaveState,
+    });
+
+    overlay.hidden = true;
+    host.focus();
+    void queueThumbnail(fs, doc, { theme: editor.theme.effective });
+  }
+
+  async function showGallery(): Promise<void> {
+    if (autosave) await autosave.flush().catch(() => undefined);
+    overlay.hidden = false;
+    gallery?.destroy();
+    gallery = mountLibrary(overlay, fs, {
+      onOpen: (id) => {
+        void openBoard(id).catch((err) => toast.show(`Could not open that board: ${String(err?.message ?? err)}`));
+      },
+      onError: (err) => toast.show(String((err as Error)?.message ?? err)),
+    });
+  }
+
+  return {
+    async start(): Promise<void> {
+      try {
+        await fs.init();
+      } catch (err) {
+        toast.show(`Could not open the board library: ${String((err as Error)?.message ?? err)}`);
+        return;
+      }
+      const boards = await fs.list().catch(() => []);
+      if (boards.length === 0) {
+        const meta = await fs.create('Untitled board').catch(() => null);
+        if (meta) {
+          await openBoard(meta.id);
+          return;
+        }
+      }
+      await showGallery();
+    },
+    showGallery,
+    openBoard,
+    get boardId() {
+      return currentBoard;
+    },
+    flush: () => autosave?.flush() ?? Promise.resolve(),
+    destroy() {
+      autosave?.dispose();
+      gallery?.destroy();
+    },
+  };
 }
 
 // ---------------------------------------------------------------------------
