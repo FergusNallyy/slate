@@ -1,0 +1,82 @@
+/*
+ * Presentation chrome. Only the minimal bar: slide counter and prev/next/exit.
+ * Every colour, radius, font and motion value comes from styles/tokens.css.
+ * The bar is absolutely positioned inside the canvas host, which must be a
+ * positioned element (the canvas host already is).
+ */
+
+.presentation {
+  position: absolute;
+  left: 50%;
+  bottom: 20px;
+  transform: translateX(-50%);
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  gap: var(--ui-gap);
+  padding: 4px;
+  background: var(--ui-panel);
+  color: var(--ui-text);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius);
+  box-shadow: var(--ui-shadow);
+  font-family: var(--ui-font);
+  font-size: 13px;
+  user-select: none;
+  transition: opacity var(--ui-dur) var(--ui-ease);
+}
+
+.presentation[hidden] {
+  display: none;
+}
+
+.presentation:focus {
+  outline: none;
+}
+
+.presentation-btn {
+  appearance: none;
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--ui-radius-sm);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+  transition:
+    opacity var(--ui-dur) var(--ui-ease),
+    background-color var(--ui-dur) var(--ui-ease);
+}
+
+.presentation-btn:hover:not(:disabled) {
+  background: var(--ui-panel-alt);
+}
+
+.presentation-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.presentation-counter {
+  min-width: 56px;
+  text-align: center;
+  color: var(--ui-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Controls fade when the pointer goes still and return on movement. */
+.presentation.is-idle .presentation-btn {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.presentation.is-idle .presentation-counter {
+  opacity: 0.5;
+}

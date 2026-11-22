@@ -1,0 +1,75 @@
+/*
+ * Perf HUD. Dev tooling only: imported by src/dev/perf-hud.ts, which is itself
+ * mounted explicitly. Every colour comes from the --ui-* tokens in
+ * styles/tokens.css, so it follows the light and dark themes.
+ */
+
+.perf-hud {
+  position: fixed;
+  right: 12px;
+  bottom: 12px;
+  z-index: 60;
+  min-width: 232px;
+  padding: 10px 12px;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-panel);
+  color: var(--ui-text);
+  box-shadow: var(--ui-shadow);
+  font: 12px/1.45 var(--ui-font-mono);
+  pointer-events: none;
+  user-select: none;
+}
+
+.perf-hud[hidden] {
+  display: none;
+}
+
+.perf-hud__head {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.perf-hud__fps {
+  font: 600 18px/1 var(--ui-font);
+  font-variant-numeric: tabular-nums;
+  min-width: 4ch;
+  text-align: right;
+}
+
+.perf-hud__unit {
+  color: var(--ui-text-muted);
+}
+
+.perf-hud__muted {
+  color: var(--ui-text-muted);
+  margin-left: auto;
+  font-size: 11px;
+}
+
+.perf-hud__spark {
+  display: block;
+  width: 240px;
+  height: 32px;
+  margin: 6px 0 8px;
+}
+
+.perf-hud__grid {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 2px 12px;
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.perf-hud__grid dt {
+  color: var(--ui-text-muted);
+}
+
+.perf-hud__grid dd {
+  margin: 0;
+  text-align: right;
+  white-space: nowrap;
+}

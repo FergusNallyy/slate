@@ -1,0 +1,526 @@
+/*
+ * Chrome: tool rail, top bar, menus. Tokens only: no literal colours, so dark
+ * mode and high contrast follow for free. Motion runs on --ui-dur, which
+ * collapses to 0ms under prefers-reduced-motion. The `sl-` prefix keeps this
+ * clear of the app's own classes and of any host that embeds Slate.
+ */
+
+.sl-icon {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* -- shared hover surface ------------------------------------------------ */
+.sl-rail-btn,
+.sl-bar-btn,
+.sl-title,
+.sl-crumb {
+  --sl-hover: color-mix(in srgb, var(--ui-text) 8%, transparent);
+  font: inherit;
+  color: var(--ui-text);
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+  transition:
+    background-color var(--ui-dur) var(--ui-ease),
+    color var(--ui-dur) var(--ui-ease),
+    transform var(--ui-dur) var(--ui-ease);
+}
+
+/* ========================================================================
+   Tool rail
+   ======================================================================== */
+
+.sl-rail {
+  position: fixed;
+  left: 12px;
+  top: 64px;
+  z-index: 20;
+  /* Never taller than the room below the top bar; the inner list scrolls. */
+  max-height: calc(100vh - 64px - 12px);
+  max-height: calc(100dvh - 64px - 12px);
+  display: flex;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius);
+  background: var(--ui-panel);
+  box-shadow: var(--ui-shadow);
+  font-family: var(--ui-font);
+}
+
+.sl-rail-scroll {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 6px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--ui-border-strong) transparent;
+}
+
+.sl-rail-btn {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: var(--ui-toolbar-size);
+  height: var(--ui-toolbar-size);
+  border-radius: var(--ui-radius-sm);
+}
+
+.sl-rail-btn .sl-icon {
+  width: 20px;
+  height: 20px;
+}
+
+.sl-rail-glyph {
+  display: grid;
+  place-items: center;
+}
+
+/* Corner notch: this tool has a flyout. */
+.sl-rail-caret {
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+  width: 0;
+  height: 0;
+  border-left: 4px solid transparent;
+  border-bottom: 4px solid currentColor;
+  opacity: 0.55;
+}
+
+.sl-rail-btn:hover {
+  background: var(--sl-hover);
+}
+
+.sl-rail-btn:active {
+  transform: scale(0.94);
+}
+
+.sl-rail-btn.is-active {
+  background: var(--ui-accent);
+  color: var(--ui-accent-text);
+}
+
+.sl-rail-sep {
+  flex: none;
+  width: 24px;
+  height: 1px;
+  margin: 4px 0;
+  background: var(--ui-border);
+}
+
+/* Short windows: tighten before scrolling. */
+@media (max-height: 640px) {
+  .sl-rail-btn {
+    width: 34px;
+    height: 34px;
+  }
+  .sl-rail-btn .sl-icon {
+    width: 18px;
+    height: 18px;
+  }
+  .sl-rail-sep {
+    margin: 2px 0;
+  }
+}
+
+@media (max-height: 420px) {
+  .sl-rail {
+    top: 56px;
+    max-height: calc(100dvh - 56px - 8px);
+  }
+  .sl-rail-btn {
+    width: 30px;
+    height: 30px;
+  }
+}
+
+/* ========================================================================
+   Top bar
+   ======================================================================== */
+
+.sl-topbar {
+  position: fixed;
+  top: 10px;
+  left: 12px;
+  right: 12px;
+  z-index: 20;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--ui-gap);
+  /* Clusters float; the canvas between them stays clickable. */
+  pointer-events: none;
+  font-family: var(--ui-font);
+  font-size: 13px;
+  color: var(--ui-text);
+}
+
+.sl-bar-group {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 40px;
+  padding: 4px;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius);
+  background: var(--ui-panel);
+  box-shadow: var(--ui-shadow);
+  min-width: 0;
+}
+
+.sl-bar-left {
+  flex: 0 1 auto;
+}
+
+.sl-bar-centre {
+  flex: 0 1 auto;
+  margin: 0 auto;
+}
+
+.sl-bar-right {
+  flex: none;
+}
+
+.sl-bar-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  flex: none;
+  min-width: 32px;
+  height: 32px;
+  padding: 0 7px;
+  border-radius: var(--ui-radius-sm);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.sl-bar-text {
+  padding: 0 8px;
+}
+
+.sl-zoom {
+  min-width: 64px;
+}
+
+.sl-bar-caret {
+  width: 12px;
+  height: 12px;
+  opacity: 0.6;
+  transition: transform var(--ui-dur) var(--ui-ease);
+}
+
+.sl-bar-btn[aria-expanded='true'] .sl-bar-caret {
+  transform: rotate(180deg);
+}
+
+.sl-bar-btn:hover,
+.sl-title:hover,
+.sl-crumb:hover {
+  background: var(--sl-hover);
+}
+
+.sl-bar-btn[aria-expanded='true'] {
+  background: var(--sl-hover);
+}
+
+.sl-bar-btn:active {
+  transform: scale(0.95);
+}
+
+.sl-bar-btn[aria-disabled='true'] {
+  color: var(--ui-text-muted);
+  opacity: 0.55;
+  cursor: default;
+}
+
+.sl-bar-btn[aria-disabled='true']:hover {
+  background: transparent;
+}
+
+.sl-bar-sep {
+  width: 1px;
+  height: 18px;
+  margin: 0 4px;
+  background: var(--ui-border);
+}
+
+.sl-title {
+  max-width: 28ch;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: var(--ui-radius-sm);
+  font-weight: 600;
+  text-align: left;
+}
+
+.sl-title span {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sl-title-input {
+  width: 24ch;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--ui-accent);
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-panel-alt);
+  color: var(--ui-text);
+  font: inherit;
+  font-weight: 600;
+}
+
+.sl-crumbs ol {
+  display: flex;
+  align-items: center;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sl-crumbs li {
+  display: flex;
+  align-items: center;
+}
+
+.sl-crumbs li + li::before {
+  content: '\203A';
+  padding: 0 2px;
+  color: var(--ui-text-muted);
+}
+
+.sl-crumb {
+  height: 28px;
+  max-width: 16ch;
+  padding: 0 8px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  border-radius: var(--ui-radius-sm);
+  color: var(--ui-text-muted);
+}
+
+.sl-crumb[aria-current='location'] {
+  color: var(--ui-text);
+  font-weight: 600;
+  cursor: default;
+}
+
+@media (max-width: 860px) {
+  .sl-crumbs {
+    display: none;
+  }
+}
+
+@media (max-width: 640px) {
+  .sl-title {
+    max-width: 14ch;
+  }
+}
+
+/* ========================================================================
+   Menus (context menu, dropdowns, flyouts)
+   ======================================================================== */
+
+.sl-menu {
+  position: fixed;
+  z-index: 1000;
+  min-width: 208px;
+  max-width: min(320px, calc(100vw - 16px));
+  padding: 6px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  box-sizing: border-box;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius);
+  background: var(--ui-panel);
+  box-shadow: var(--ui-shadow);
+  color: var(--ui-text);
+  font-family: var(--ui-font);
+  font-size: 13px;
+  line-height: 1.3;
+  outline: none;
+  scrollbar-width: thin;
+  scrollbar-color: var(--ui-border-strong) transparent;
+
+  /* Closed: invisible, inert, slightly tucked toward its anchor. */
+  visibility: hidden;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(-4px) scale(0.97);
+  transform-origin: top left;
+  transition:
+    opacity var(--ui-dur) var(--ui-ease),
+    transform var(--ui-dur) var(--ui-ease),
+    visibility 0s linear var(--ui-dur);
+}
+
+.sl-menu[data-side-y='up'] {
+  transform: translateY(4px) scale(0.97);
+  transform-origin: bottom left;
+}
+.sl-menu[data-side-x='left'] {
+  transform-origin: top right;
+}
+.sl-menu[data-side-x='left'][data-side-y='up'] {
+  transform-origin: bottom right;
+}
+
+.sl-menu[data-open] {
+  visibility: visible;
+  opacity: 1;
+  pointer-events: auto;
+  transform: none;
+  transition-delay: 0s;
+}
+
+/* Measuring pass: laid out, never seen. */
+.sl-menu[data-measuring] {
+  visibility: hidden;
+  transition: none;
+}
+
+/* One highlight pill that glides between items instead of each item
+   flashing its own background. */
+.sl-menu-hl {
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  top: 0;
+  height: 0;
+  border-radius: var(--ui-radius-sm);
+  background: color-mix(in srgb, var(--ui-text) 8%, transparent);
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    transform calc(var(--ui-dur) * 0.6) var(--ui-ease),
+    height calc(var(--ui-dur) * 0.6) var(--ui-ease),
+    opacity var(--ui-dur) var(--ui-ease);
+}
+
+.sl-menu[data-hl] .sl-menu-hl {
+  opacity: 1;
+}
+
+.sl-menu-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 32px;
+  padding: 6px 10px 6px 8px;
+  border: 0;
+  border-radius: var(--ui-radius-sm);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  outline-offset: -2px;
+}
+
+.sl-menu-item[hidden] {
+  display: none;
+}
+
+.sl-menu-lead {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 18px;
+  height: 18px;
+}
+
+.sl-menu-check {
+  width: 14px;
+  height: 14px;
+  opacity: 0;
+  stroke-width: 2.2;
+  color: var(--ui-accent);
+  transform: scale(0.6);
+  transition:
+    opacity var(--ui-dur) var(--ui-ease),
+    transform var(--ui-dur) var(--ui-ease);
+}
+
+.sl-menu-item[aria-checked='true'] .sl-menu-check {
+  opacity: 1;
+  transform: none;
+}
+
+.sl-menu-item[aria-checked='true'] {
+  font-weight: 600;
+}
+
+.sl-menu-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sl-menu-kbd {
+  flex: none;
+  margin-left: 16px;
+  color: var(--ui-text-muted);
+  font-family: var(--ui-font-mono);
+  font-size: 11px;
+  letter-spacing: 0.01em;
+}
+
+.sl-menu-chev {
+  width: 14px;
+  height: 14px;
+  margin-right: -4px;
+  color: var(--ui-text-muted);
+}
+
+.sl-menu-item[data-danger='true'] {
+  color: var(--ui-danger);
+}
+
+.sl-menu-item[aria-disabled='true'] {
+  color: var(--ui-text-muted);
+  opacity: 0.6;
+  cursor: default;
+}
+
+.sl-menu-item[aria-expanded='true'] {
+  background: color-mix(in srgb, var(--ui-text) 8%, transparent);
+}
+
+.sl-menu-sep {
+  height: 1px;
+  margin: 6px 4px;
+  background: var(--ui-border);
+}
+
+.sl-menu-heading {
+  padding: 8px 10px 4px;
+  color: var(--ui-text-muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  user-select: none;
+}
+
+.sl-menu-hl + .sl-menu-heading {
+  padding-top: 4px;
+}

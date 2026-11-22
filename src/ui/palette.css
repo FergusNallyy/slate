@@ -1,0 +1,369 @@
+/*
+ * Command palette and shortcut cheat-sheet.
+ * Every colour, radius, font and motion value comes from tokens.css.
+ *
+ * Motion: the shell transitions transform + opacity only. A sliding cursor
+ * follows the active row. All of it collapses to nothing under
+ * prefers-reduced-motion (and --ui-dur is already 0ms there).
+ */
+
+.palette-surface {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  padding: 14vh 16px 16px;
+  box-sizing: border-box;
+  font-family: var(--ui-font);
+  color: var(--ui-text);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition:
+    opacity var(--ui-dur) var(--ui-ease),
+    visibility 0s linear var(--ui-dur);
+}
+
+.palette-surface[data-open] {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transition:
+    opacity var(--ui-dur) var(--ui-ease),
+    visibility 0s;
+}
+
+.palette-backdrop {
+  position: absolute;
+  inset: 0;
+  background: color-mix(in srgb, var(--ui-bg) 55%, transparent);
+  backdrop-filter: blur(2px);
+}
+
+.palette,
+.cheat-sheet {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: min(620px, 100%);
+  max-height: min(70vh, 640px);
+  background: var(--ui-panel);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius);
+  box-shadow: var(--ui-shadow);
+  overflow: hidden;
+  transform: translateY(-8px) scale(0.98);
+  transform-origin: top center;
+  transition: transform var(--ui-dur) var(--ui-ease);
+}
+
+.cheat-sheet {
+  width: min(860px, 100%);
+}
+
+.palette-surface[data-open] .palette,
+.palette-surface[data-open] .cheat-sheet {
+  transform: none;
+}
+
+/* -- search ------------------------------------------------------------- */
+
+.palette-search {
+  padding: 4px 4px 0;
+  border-bottom: 1px solid var(--ui-border);
+}
+
+.palette-input {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 14px 16px;
+  border: 0;
+  border-radius: var(--ui-radius-sm);
+  background: transparent;
+  color: var(--ui-text);
+  font: inherit;
+  font-size: 16px;
+  letter-spacing: -0.005em;
+  outline: none;
+}
+
+.palette-input::placeholder {
+  color: var(--ui-text-muted);
+}
+
+.palette-search:focus-within {
+  border-bottom-color: var(--ui-accent);
+}
+
+/* -- list --------------------------------------------------------------- */
+
+.palette-list {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  margin: 0;
+  padding: 6px;
+  list-style: none;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.palette-group {
+  padding: 10px 10px 4px;
+  color: var(--ui-text-muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.palette-group[hidden],
+.palette-row[hidden] {
+  display: none;
+}
+
+/* The one element that slides: a pill under the active row. */
+.palette-cursor {
+  position: absolute;
+  top: 0;
+  left: 6px;
+  right: 6px;
+  height: 0;
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-selection-fill);
+  box-shadow: inset 2px 0 0 var(--ui-accent);
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    transform var(--ui-dur) var(--ui-ease),
+    height var(--ui-dur) var(--ui-ease),
+    opacity var(--ui-dur) var(--ui-ease);
+}
+
+.palette-row {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto auto;
+  align-items: center;
+  gap: var(--ui-gap);
+  padding: 9px 10px;
+  border-radius: var(--ui-radius-sm);
+  font-size: 14px;
+  cursor: default;
+  user-select: none;
+}
+
+.palette-title {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.palette-title mark {
+  background: none;
+  color: var(--ui-accent);
+  font-weight: 650;
+}
+
+.palette-tag {
+  color: var(--ui-text-muted);
+  font-size: 11px;
+}
+
+.palette-reason {
+  color: var(--ui-text-muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.palette-reason:empty,
+.palette-tag:empty,
+.palette-keys:empty {
+  display: none;
+}
+
+.palette-tag[hidden] {
+  display: none;
+}
+
+.palette-row[aria-disabled='true'] .palette-title,
+.palette-row[aria-disabled='true'] .palette-keys {
+  opacity: 0.45;
+}
+
+.palette-row[aria-selected='true'][aria-disabled='true'] .palette-title {
+  opacity: 0.7;
+}
+
+/* -- keycaps ------------------------------------------------------------ */
+
+.palette kbd,
+.cheat-sheet kbd {
+  display: inline-block;
+  min-width: 1.6em;
+  padding: 1px 6px;
+  box-sizing: border-box;
+  border: 1px solid var(--ui-border-strong);
+  border-bottom-width: 2px;
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-panel-alt);
+  color: var(--ui-text-muted);
+  font-family: var(--ui-font-mono);
+  font-size: 11px;
+  line-height: 1.6;
+  text-align: center;
+}
+
+.palette-keys {
+  display: inline-flex;
+  gap: 3px;
+}
+
+.palette-row[aria-selected='true'] kbd {
+  color: var(--ui-text);
+}
+
+/* -- empty / footer ----------------------------------------------------- */
+
+.palette-empty {
+  padding: 28px 16px;
+  color: var(--ui-text-muted);
+  font-size: 14px;
+  text-align: center;
+}
+
+.palette-empty[hidden] {
+  display: none;
+}
+
+.palette-foot {
+  display: flex;
+  gap: 16px;
+  padding: 8px 14px;
+  border-top: 1px solid var(--ui-border);
+  background: var(--ui-panel-alt);
+  color: var(--ui-text-muted);
+  font-size: 12px;
+}
+
+.palette-foot kbd {
+  margin-right: 3px;
+}
+
+.palette-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* -- cheat-sheet -------------------------------------------------------- */
+
+.cheat-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 16px 12px 20px;
+  border-bottom: 1px solid var(--ui-border);
+}
+
+.cheat-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 650;
+}
+
+.cheat-close {
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: var(--ui-radius-sm);
+  background: transparent;
+  color: var(--ui-text-muted);
+  font: inherit;
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+  transition: background var(--ui-dur) var(--ui-ease), color var(--ui-dur) var(--ui-ease);
+}
+
+.cheat-close:hover {
+  background: var(--ui-panel-alt);
+  color: var(--ui-text);
+}
+
+.cheat-body {
+  columns: 3 220px;
+  column-gap: 28px;
+  padding: 16px 20px 20px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.cheat-group {
+  break-inside: avoid;
+  margin-bottom: 20px;
+}
+
+.cheat-group h3 {
+  margin: 0 0 6px;
+  color: var(--ui-text-muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.cheat-group dl {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 5px 12px;
+  margin: 0;
+  font-size: 13px;
+}
+
+.cheat-group dt {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cheat-group dd {
+  display: flex;
+  gap: 6px;
+  margin: 0;
+}
+
+.cheat-combo {
+  display: inline-flex;
+  gap: 3px;
+}
+
+/* -- focus + motion ----------------------------------------------------- */
+
+.cheat-close:focus-visible {
+  outline: 2px solid var(--ui-accent);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .palette-surface,
+  .palette-surface[data-open],
+  .palette,
+  .cheat-sheet,
+  .palette-cursor,
+  .cheat-close {
+    transition: none;
+  }
+
+  .palette,
+  .cheat-sheet {
+    transform: none;
+  }
+}

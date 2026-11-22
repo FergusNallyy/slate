@@ -1,0 +1,441 @@
+/*
+ * Minimap, pages and layers panels. Chrome only: every colour, radius, font
+ * and motion value comes from the --ui-* tokens in styles/tokens.css, so
+ * light, dark and high contrast follow the tokens with no rules here.
+ *
+ * Placement: panels are position:absolute inside the host by default. Add
+ * `is-static` (opts.placement = 'static') to lay them out yourself.
+ */
+
+/* ------------------------------------------------------------------ shared */
+
+.minimap,
+.pages,
+.layers {
+  box-sizing: border-box;
+  z-index: 5;
+  background: var(--ui-panel);
+  color: var(--ui-text);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius);
+  box-shadow: var(--ui-shadow);
+  font: 13px/1.3 var(--ui-font);
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.minimap.is-static,
+.pages.is-static,
+.layers.is-static {
+  position: relative;
+}
+
+.minimap[hidden],
+.pages[hidden],
+.layers[hidden],
+.layers .ly-row[hidden],
+.layers .ly-empty[hidden],
+.pages .pg-drop[hidden],
+.layers .ly-drop[hidden] {
+  display: none;
+}
+
+.minimap :focus-visible,
+.pages :focus-visible,
+.layers :focus-visible {
+  outline: 2px solid var(--ui-accent);
+  outline-offset: -2px;
+}
+
+/* ----------------------------------------------------------------- minimap */
+
+.minimap {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  overflow: hidden;
+  background: var(--ui-panel-alt);
+  touch-action: none;
+  cursor: crosshair;
+}
+
+.minimap.is-static {
+  right: auto;
+  bottom: auto;
+}
+
+.minimap .mm-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  pointer-events: none;
+}
+
+.minimap .mm-viewport {
+  position: absolute;
+  left: 0;
+  top: 0;
+  box-sizing: border-box;
+  border: 1.5px solid var(--ui-accent);
+  background: var(--ui-selection-fill);
+  border-radius: 2px;
+  cursor: grab;
+  will-change: transform;
+}
+
+.minimap.is-dragging,
+.minimap.is-dragging .mm-viewport {
+  cursor: grabbing;
+}
+
+.minimap .mm-viewport.is-offscreen {
+  border-style: dashed;
+  background: var(--ui-accent);
+  opacity: 0.8;
+}
+
+.minimap .mm-viewport:focus-visible {
+  outline: 2px solid var(--ui-accent);
+  outline-offset: 2px;
+}
+
+/* ------------------------------------------------------------------- pages */
+
+.pages {
+  position: absolute;
+  left: 50%;
+  bottom: 12px;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  max-width: min(640px, calc(100% - 24px));
+  padding: 4px;
+}
+
+.pages.is-static {
+  left: auto;
+  bottom: auto;
+  transform: none;
+}
+
+.pages .pg-tabs {
+  position: relative;
+  display: flex;
+  gap: 2px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.pages .pg-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.pages .pg-tab {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex: 0 0 auto;
+  max-width: 180px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: var(--ui-radius-sm);
+  color: var(--ui-text-muted);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background var(--ui-dur) var(--ui-ease), color var(--ui-dur) var(--ui-ease);
+}
+
+.pages .pg-tab:hover {
+  background: var(--ui-panel-alt);
+  color: var(--ui-text);
+}
+
+.pages .pg-tab.is-active {
+  background: var(--ui-accent);
+  color: var(--ui-accent-text);
+  font-weight: 600;
+}
+
+.pages .pg-tab.is-dragging {
+  opacity: 0.55;
+}
+
+.pages .pg-tabs.is-reordering,
+.pages .pg-tabs.is-reordering .pg-tab {
+  cursor: grabbing;
+}
+
+.pages .pg-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pages .pg-name[hidden] {
+  display: none;
+}
+
+.pages .pg-rename {
+  box-sizing: border-box;
+  width: 120px;
+  height: 22px;
+  margin: 0 -4px;
+  padding: 0 4px;
+  font: inherit;
+  color: var(--ui-text);
+  background: var(--ui-panel);
+  border: 1px solid var(--ui-accent);
+  border-radius: 4px;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.pages .pg-drop {
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  left: -1px;
+  width: 2px;
+  background: var(--ui-accent);
+  border-radius: 1px;
+  pointer-events: none;
+}
+
+.pages .pg-actions {
+  display: flex;
+  gap: 2px;
+  padding-inline-start: 4px;
+  border-inline-start: 1px solid var(--ui-border);
+}
+
+.pages .pg-btn,
+.layers .ly-btn {
+  display: inline-grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ui-text-muted);
+  border-radius: var(--ui-radius-sm);
+  cursor: pointer;
+  transition: background var(--ui-dur) var(--ui-ease), color var(--ui-dur) var(--ui-ease);
+}
+
+.pages .pg-btn {
+  width: 28px;
+  height: 28px;
+}
+
+.pages .pg-btn:hover {
+  background: var(--ui-panel-alt);
+  color: var(--ui-text);
+}
+
+.pages .pg-btn.is-disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+/* ------------------------------------------------------------------ layers */
+
+.layers {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  width: 240px;
+  max-height: calc(100% - 12px - 176px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.layers.is-static {
+  top: auto;
+  right: auto;
+}
+
+.layers .ly-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  padding: 8px 10px 6px;
+  border-bottom: 1px solid var(--ui-border);
+}
+
+.layers .ly-title {
+  margin: 0;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ui-text-muted);
+}
+
+.layers .ly-count {
+  font-size: 11px;
+  color: var(--ui-text-muted);
+}
+
+.layers .ly-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.layers .ly-list {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 56px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.layers .ly-spacer {
+  position: relative;
+  width: 100%;
+}
+
+.layers .ly-row {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  box-sizing: border-box;
+  height: 28px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding-inline-end: 4px;
+  cursor: default;
+  contain: layout paint;
+}
+
+.layers .ly-row:hover {
+  background: var(--ui-panel-alt);
+}
+
+.layers .ly-row.is-selected {
+  background: var(--ui-selection-fill);
+  box-shadow: inset 2px 0 0 var(--ui-selection);
+}
+
+.layers .ly-list:focus-visible .ly-row.is-active {
+  outline: 2px solid var(--ui-accent);
+  outline-offset: -2px;
+}
+
+.layers .ly-row.is-dragging {
+  opacity: 0.5;
+}
+
+.layers .ly-row.is-hidden .ly-name,
+.layers .ly-row.is-hidden .ly-glyph {
+  opacity: 0.45;
+}
+
+.layers .ly-row.is-locked .ly-name {
+  color: var(--ui-text-muted);
+}
+
+.layers .ly-caret {
+  flex: 0 0 14px;
+  width: 14px;
+  text-align: center;
+  color: var(--ui-text-muted);
+  cursor: pointer;
+}
+
+.layers .ly-glyph {
+  flex: 0 0 16px;
+  width: 16px;
+  text-align: center;
+  color: var(--ui-text-muted);
+  font-size: 12px;
+}
+
+.layers .ly-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.layers .ly-name.is-unnamed {
+  color: var(--ui-text-muted);
+}
+
+.layers .ly-btn {
+  flex: 0 0 22px;
+  width: 22px;
+  height: 22px;
+  /* Quiet until needed: shown on hover, selection, keyboard row or when on. */
+  opacity: 0;
+}
+
+.layers .ly-row:hover .ly-btn,
+.layers .ly-row.is-selected .ly-btn,
+.layers .ly-row.is-active .ly-btn,
+.layers .ly-btn.is-on,
+.layers .ly-btn:focus-visible {
+  opacity: 1;
+}
+
+.layers .ly-btn:hover {
+  background: var(--ui-border);
+  color: var(--ui-text);
+}
+
+.layers .ly-btn.is-on {
+  color: var(--ui-accent);
+}
+
+.layers .ly-drop {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -1px;
+  height: 2px;
+  background: var(--ui-accent);
+  border-radius: 1px;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.layers .ly-drop.is-inside {
+  top: 0;
+  height: 28px;
+  background: var(--ui-selection-fill);
+  border: 1px solid var(--ui-accent);
+  box-sizing: border-box;
+  margin-inline-start: 0 !important;
+}
+
+.layers .ly-list.is-reordering {
+  cursor: grabbing;
+}
+
+.layers .ly-empty {
+  margin: 0;
+  padding: 16px 10px;
+  color: var(--ui-text-muted);
+  text-align: center;
+}
+
+/* ----------------------------------------------------------- reduced motion */
+
+@media (prefers-reduced-motion: reduce) {
+  .pages .pg-tab,
+  .pages .pg-btn,
+  .layers .ly-btn {
+    transition: none;
+  }
+}

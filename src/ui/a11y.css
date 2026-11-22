@@ -1,0 +1,67 @@
+/*
+ * a11y.css — opt-in styles for ui/a11y.ts. Imported by main.ts after app.css.
+ */
+
+/* Visually hidden, still read by screen readers. Never display:none. */
+.slate-sr-only {
+  position: absolute !important;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+  pointer-events: none;
+}
+
+/* The canvas is a single tab stop: it must show focus when keyboard-reached. */
+.canvas-host:focus-visible {
+  outline: 2px solid var(--ui-accent);
+  outline-offset: -2px;
+}
+
+/* High contrast: thicker, solid focus rings everywhere. */
+:root[data-contrast='high'] :focus-visible {
+  outline: 3px solid var(--ui-text);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 5px var(--ui-bg);
+}
+
+:root[data-contrast='high'] .canvas-host:focus-visible {
+  outline-offset: -3px;
+  box-shadow: none;
+}
+
+/* Windows forced-colors mode: let the system palette draw the ring. */
+@media (forced-colors: active) {
+  :focus-visible,
+  .canvas-host:focus-visible {
+    outline: 2px solid Highlight;
+  }
+}
+
+/* Optional skip link: <a class="slate-skip-link" href="#canvas">Skip to board</a> */
+.slate-skip-link {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  z-index: 1000;
+  padding: 8px 12px;
+  border-radius: var(--ui-radius-sm, 6px);
+  background: var(--ui-accent);
+  color: var(--ui-accent-text);
+  transform: translateY(-200%);
+}
+
+.slate-skip-link:focus {
+  transform: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .slate-skip-link {
+    transition: none;
+  }
+}
