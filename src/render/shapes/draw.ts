@@ -64,6 +64,46 @@ interface InkEntry {
 const inkCache = new Map<string, InkEntry>();
 const INK_CACHE_LIMIT = 8000;
 
+/**
+ * Trace a closed loop as a smooth curve instead of a polygon.
+ *
+ * The stroke outline is a dense ring of points, and joining them with lineTo
+ * makes every one of them a visible corner — which is what made handwriting
+ * look faceted however many samples the pen gave us. Using each point as a
+ * quadratic CONTROL point and the midpoints as the on-curve points yields a
+ * curve that is C1-continuous everywhere by construction, with no corners and
+ * no risk of the overshoot a Catmull-Rom fit can produce on a tight hook.
+ *
+ * It costs nothing extra: same number of path commands, and the path is still
+ * compiled once and cached.
+ */
+function traceSmoothLoop(p: PathSink, pts: readonly Vec[]): void {
+  const n = pts.length;
+  p.beginPath();
+  if (n === 0) return;
+  if (n < 3) {
+    const a = pts[0] as Vec;
+    p.moveTo(a.x, a.y);
+    for (let i = 1; i < n; i++) {
+      const q = pts[i] as Vec;
+      p.lineTo(q.x, q.y);
+    }
+    p.closePath();
+    return;
+  }
+
+  const mid = (a: Vec, b: Vec): Vec => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+  let from = mid(pts[n - 1] as Vec, pts[0] as Vec);
+  p.moveTo(from.x, from.y);
+  for (let i = 0; i < n; i++) {
+    const ctrl = pts[i] as Vec;
+    const to = mid(ctrl, pts[(i + 1) % n] as Vec);
+    p.quadTo(ctrl.x, ctrl.y, to.x, to.y);
+    from = to;
+  }
+  p.closePath();
+}
+
 function entryFor(s: DrawShape): InkEntry {
   const width = inkWidth(s);
   const hit = inkCache.get(s.id);
@@ -73,13 +113,7 @@ function entryFor(s: DrawShape): InkEntry {
     ? hit.path
     : { id: `ink:${s.id}`, version: 0, build: () => undefined };
   path.build = (p: PathSink) => {
-    p.beginPath();
-    for (let i = 0; i < outline.length; i++) {
-      const q = outline[i] as Vec;
-      if (i === 0) p.moveTo(q.x, q.y);
-      else p.lineTo(q.x, q.y);
-    }
-    p.closePath();
+    traceSmoothLoop(p, outline);
   };
   path.version++;
   if (!hit && inkCache.size >= INK_CACHE_LIMIT) inkCache.clear();
@@ -96,13 +130,7 @@ function closedPathFor(s: DrawShape): CachedPath {
   const pts = s.points;
   const path: CachedPath = hit ? hit.path : { id: `inkfill:${s.id}`, version: 0, build: () => undefined };
   path.build = (p: PathSink) => {
-    p.beginPath();
-    for (let i = 0; i < pts.length; i++) {
-      const q = pts[i] as InkPoint;
-      if (i === 0) p.moveTo(q.x, q.y);
-      else p.lineTo(q.x, q.y);
-    }
-    p.closePath();
+    traceSmoothLoop(p, pts);
   };
   path.version++;
   if (!hit && closedCache.size >= INK_CACHE_LIMIT) closedCache.clear();

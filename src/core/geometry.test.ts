@@ -19,6 +19,7 @@ import {
   distToPolyline,
   pointInPolygon,
   segmentIntersectsRect,
+  smoothInk,
   simplify,
   smoothPath,
   strokeOutline,
@@ -537,5 +538,67 @@ describe('snapAngle', () => {
     const step = Math.PI / 4;
     const result = snapAngle(step + 0.2, step, 0.05);
     expect(result).toBeCloseTo(step + 0.2, 9);
+  });
+});
+
+describe('smoothInk — taking the digitiser jitter out of handwriting', () => {
+  it('reduces wobble on a line that should be straight', () => {
+    // A hand-drawn straight line: real signal plus +/-0.4px of tremor.
+    const raw = Array.from({ length: 40 }, (_, i) => ({
+      x: i * 5,
+      y: (i % 2 === 0 ? 0.4 : -0.4),
+      p: 0.5,
+    }));
+    const smoothed = smoothInk(raw);
+    const wobble = (pts: { y: number }[]): number =>
+      pts.slice(1, -1).reduce((acc, q) => acc + Math.abs(q.y), 0) / (pts.length - 2);
+
+    expect(wobble(smoothed)).toBeLessThan(wobble(raw) * 0.4);
+  });
+
+  it('pins the endpoints exactly', () => {
+    // A stroke must start and end where the pen did, or dotting an i misses.
+    const raw = [
+      { x: 0, y: 0, p: 0.1 },
+      { x: 10, y: 9, p: 0.9 },
+      { x: 20, y: 1, p: 0.4 },
+      { x: 30, y: 11, p: 0.6 },
+      { x: 40, y: 2, p: 0.2 },
+    ];
+    const out = smoothInk(raw);
+    expect(out[0]).toEqual(raw[0]);
+    expect(out[out.length - 1]).toEqual(raw[raw.length - 1]);
+  });
+
+  it('keeps the point count and smooths pressure too', () => {
+    const raw = Array.from({ length: 20 }, (_, i) => ({ x: i, y: 0, p: i % 2 ? 1 : 0 }));
+    const out = smoothInk(raw);
+    expect(out).toHaveLength(raw.length);
+    const mid = out[10] as { p: number };
+    expect(mid.p).toBeGreaterThan(0.2);
+    expect(mid.p).toBeLessThan(0.8);
+  });
+
+  it('does not drift the stroke sideways near the ends', () => {
+    // The window shrinks as it approaches an endpoint; an off-centre window
+    // would pull the line away from where it was actually drawn.
+    const raw = Array.from({ length: 30 }, (_, i) => ({ x: i * 3, y: 100, p: 0.5 }));
+    const out = smoothInk(raw);
+    for (const q of out) expect(q.y).toBeCloseTo(100, 6);
+  });
+
+  it('is a no-op for degenerate input and for strength 0', () => {
+    expect(smoothInk([])).toEqual([]);
+    const two = [{ x: 0, y: 0, p: 1 }, { x: 5, y: 5, p: 1 }];
+    expect(smoothInk(two)).toEqual(two);
+    const many = Array.from({ length: 10 }, (_, i) => ({ x: i, y: i % 3, p: 0.5 }));
+    expect(smoothInk(many, 0)).toEqual(many);
+  });
+
+  it('never mutates its input', () => {
+    const raw = Array.from({ length: 10 }, (_, i) => ({ x: i, y: i % 2, p: 0.5 }));
+    const copy = JSON.parse(JSON.stringify(raw));
+    smoothInk(raw);
+    expect(raw).toEqual(copy);
   });
 });

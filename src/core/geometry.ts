@@ -255,6 +255,59 @@ export function segmentIntersectsRect(a: Vec, b: Vec, r: Rect): boolean {
  * input points (never interpolate new ones), so every surviving point keeps
  * its original `.p` exactly.
  */
+/**
+ * Smooth the jitter out of a raw ink stroke.
+ *
+ * A digitiser reports a noisy signal: even drawing a straight line by hand,
+ * consecutive samples wobble by a fraction of a pixel, and a pen on glass adds
+ * tremor. Feeding those raw samples into the outline builder turns every
+ * wobble into a bump in the stroke's edge.
+ *
+ * This is a centred moving average over a small window, applied to position
+ * and pressure together. Centred (rather than the trailing average an
+ * exponential filter gives) because we smooth the WHOLE stroke after the fact,
+ * so there is no latency to trade against — a trailing filter would drag the
+ * line behind the pen and round off corners asymmetrically.
+ *
+ * The endpoints are pinned: a stroke must start and end exactly where the pen
+ * did, or dotting an `i` lands in the wrong place.
+ *
+ * `strength` 0 disables it; 1 is the default window. Returns a new array and
+ * never mutates its input.
+ */
+export function smoothInk(points: readonly InkPoint[], strength = 1): InkPoint[] {
+  const n = points.length;
+  if (n < 3 || strength <= 0) return points.slice();
+
+  // Window grows with strength but stays small: a wide window on a short
+  // stroke would flatten genuine detail like the crossbar of a 't'.
+  const half = Math.max(1, Math.min(4, Math.round(strength * 2)));
+  const out: InkPoint[] = new Array(n) as InkPoint[];
+
+  for (let i = 0; i < n; i++) {
+    if (i === 0 || i === n - 1) {
+      out[i] = { ...(points[i] as InkPoint) };
+      continue;
+    }
+    // Shrink the window near the ends so it stays centred; an off-centre
+    // window would pull the stroke sideways as it approaches the endpoint.
+    const r = Math.min(half, i, n - 1 - i);
+    let sx = 0;
+    let sy = 0;
+    let sp = 0;
+    let count = 0;
+    for (let k = -r; k <= r; k++) {
+      const q = points[i + k] as InkPoint;
+      sx += q.x;
+      sy += q.y;
+      sp += q.p;
+      count += 1;
+    }
+    out[i] = { x: sx / count, y: sy / count, p: sp / count };
+  }
+  return out;
+}
+
 export function simplify(points: readonly InkPoint[], tolerance: number): InkPoint[] {
   const n = points.length;
   if (n < 3) return points.slice();

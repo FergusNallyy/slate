@@ -22,7 +22,7 @@
 import type { DrawShape, InkPoint, Pointer, Rect, ShapeStyle, StrokeWidth, ToolId, Vec } from '@/core/types';
 import type { Editor } from '@/editor';
 import type { Tool } from '@/tools/ToolManager';
-import { clamp, lerp, simplify } from '@/core/geometry';
+import { clamp, lerp, simplify, smoothInk } from '@/core/geometry';
 
 // -- pure maths (exported for tests) ----------------------------------------
 
@@ -252,7 +252,10 @@ export function createDrawTool(id: Extract<ToolId, 'draw' | 'highlighter'>): Dra
         points.push({ x: p.world.x, y: p.world.y, p: pressureFor(p, lastP) });
       }
       const g = strokeGeometry(points);
-      const simplified = simplify(g.points, simplifyTolerance(zoom(editor)));
+      // Smooth BEFORE simplifying. Simplify picks a subset of the real
+      // samples, so running it first would lock the digitiser's jitter into
+      // the points that survive and leave nothing to average it out with.
+      const simplified = simplify(smoothInk(g.points), simplifyTolerance(zoom(editor)));
       const draft = buildShape([]);
       reset(editor);
       if (simplified.length === 0) return;
