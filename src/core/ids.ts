@@ -44,6 +44,41 @@ export function indexBetween(a: string | null, b: string | null): string {
     throw new Error(`indexBetween: "${lo}" is not before "${hi}"`);
   }
 
+  // Appending (no upper bound) is by far the most common case — every new
+  // shape goes on top — and descending into the gap the way the general
+  // algorithm does grows the key by a character every few appends. Measured:
+  // 3,334 characters after 20,000 appends, linear. At the 20k-shape target
+  // that means sorting and comparing multi-kilobyte strings on every reorder.
+  //
+  // Incrementing instead keeps it logarithmic: bump the last character that
+  // is not already the maximum and drop everything after it. The result is
+  // still strictly greater than `lo`, which is the only requirement when
+  // there is no upper neighbour.
+  if (hi === '') {
+    if (lo === '') return ALPHABET[Math.floor(ALPHABET.length / 2)] as string;
+    for (let k = lo.length - 1; k >= 0; k -= 1) {
+      const idx = ALPHABET.indexOf(lo[k] as string);
+      if (idx >= 0 && idx < ALPHABET.length - 1) {
+        return lo.slice(0, k) + (ALPHABET[idx + 1] as string);
+      }
+    }
+    // Every character is already the maximum, so we cannot increment in
+    // place; extend instead. This happens once per alphabet exhaustion.
+    //
+    // KNOWN LIMIT: this makes append growth ~1 character per 31 appends
+    // (measured: 646 characters at 20,000 appends, down from 3,334 before
+    // the increment path existed). It is 5x better but still linear, because
+    // the scheme has no integer part to carry into.
+    //
+    // The real fix is length-prefixed fractional indexing, which stays at a
+    // handful of characters for millions of items. It is deliberately NOT
+    // done here: it changes how keys sort, and boards already written to
+    // disk carry keys in this format, so it needs a migration rather than a
+    // patch. Until then, bulk inserts should pass explicit indices (see
+    // src/dev/stress.ts) instead of chaining appends.
+    return lo + (ALPHABET[Math.floor(ALPHABET.length / 2)] as string);
+  }
+
   let prefix = '';
   let i = 0;
   for (;;) {

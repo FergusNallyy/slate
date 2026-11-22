@@ -179,3 +179,70 @@
   font-variant-numeric: tabular-nums;
   color: var(--ui-text-muted);
 }
+
+/* Title bar with the close affordance. */
+.sp-titlebar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: -4px -4px 6px;
+  padding: 2px 2px 6px;
+  border-bottom: 1px solid var(--ui-border);
+}
+
+.sp-title {
+  color: var(--ui-text-muted);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.sp-close {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: none;
+  border-radius: var(--ui-radius-sm);
+  background: transparent;
+  color: var(--ui-text-muted);
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+  transition: background var(--ui-dur) var(--ui-ease), color var(--ui-dur) var(--ui-ease);
+}
+
+.sp-close:hover {
+  background: var(--ui-panel-alt);
+  color: var(--ui-text);
+}
+
+/* The way back in once it has been closed. */
+.sp-reopen {
+  position: absolute;
+  top: 50%;
+  right: 12px;
+  z-index: 11;
+  padding: 6px 10px;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius);
+  background: var(--ui-panel);
+  color: var(--ui-text-muted);
+  box-shadow: var(--ui-shadow);
+  font: 11px/1 var(--ui-font);
+  cursor: pointer;
+  transform: translateY(-50%);
+  transition: background var(--ui-dur) var(--ui-ease), color var(--ui-dur) var(--ui-ease);
+}
+
+.sp-reopen:hover {
+  background: var(--ui-accent);
+  border-color: var(--ui-accent);
+  color: var(--ui-accent-text);
+}
+
+.sp-reopen[hidden] {
+  display: none;
+}

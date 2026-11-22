@@ -432,7 +432,35 @@ export function normaliseHex(input: string): string | null {
 
 export interface StylesPanel {
   readonly el: HTMLElement;
+  /** Hide the panel until the user asks for it back. */
+  collapse(): void;
+  /** Show it again; it reappears whenever something is selected. */
+  expand(): void;
+  readonly collapsed: boolean;
   dispose(): void;
+}
+
+/**
+ * Remembered across sessions: someone who closes the style panel means it,
+ * and having it reappear on the next launch is the kind of small disobedience
+ * that makes an app feel like it is not listening.
+ */
+const COLLAPSED_KEY = 'slate.stylesPanel.collapsed';
+
+function readCollapsed(): boolean {
+  try {
+    return localStorage.getItem(COLLAPSED_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function writeCollapsed(v: boolean): void {
+  try {
+    localStorage.setItem(COLLAPSED_KEY, v ? '1' : '0');
+  } catch {
+    /* restricted context; the preference is simply not remembered */
+  }
 }
 
 const PANEL_WIDTH = 240;
@@ -508,6 +536,29 @@ export function mountStylesPanel(editor: Editor, host: HTMLElement): StylesPanel
   root.hidden = true;
   root.setAttribute('role', 'region');
   root.setAttribute('aria-label', 'Shape style');
+
+  let collapsed = readCollapsed();
+
+  // Close button. Sits in its own header row so it never overlaps a control.
+  const header = el(doc, 'div', 'sp-titlebar');
+  const title = el(doc, 'span', 'sp-title', 'Style');
+  const closeBtn = el(doc, 'button', 'sp-close') as HTMLButtonElement;
+  closeBtn.type = 'button';
+  closeBtn.textContent = '×';
+  closeBtn.title = 'Hide the style panel';
+  closeBtn.setAttribute('aria-label', 'Hide the style panel');
+  header.append(title, closeBtn);
+  root.append(header);
+
+  // Closing something with no way back is a trap, so collapsing leaves a small
+  // chip behind rather than making the panel unreachable.
+  const reopen = el(doc, 'button', 'sp-reopen') as HTMLButtonElement;
+  reopen.type = 'button';
+  reopen.textContent = 'Style';
+  reopen.title = 'Show the style panel';
+  reopen.setAttribute('aria-label', 'Show the style panel');
+  reopen.hidden = true;
+  host.append(reopen);
 
   const syncers: Sync[] = [];
   const sections: Array<{ group: ControlGroup | null; root: HTMLElement; mixed: HTMLElement }> = [];
@@ -764,8 +815,12 @@ export function mountStylesPanel(editor: Editor, host: HTMLElement): StylesPanel
   /** Update the DOM in place. Never rebuilds it. */
   function refresh(): void {
     const shapes = editor.selection.shapes;
-    root.hidden = shapes.length === 0;
-    if (shapes.length === 0) return;
+    const hasSelection = shapes.length > 0;
+    // The reopen chip only appears when there is something the panel could
+    // act on; a stray button floating over an empty board is just clutter.
+    root.hidden = collapsed || !hasSelection;
+    reopen.hidden = !collapsed || !hasSelection;
+    if (!hasSelection || collapsed) return;
     const types = [...new Set(shapes.map((s) => s.type))];
     const groups = controlGroupsFor(types);
     const sum = summarize(shapes, groups);
@@ -840,8 +895,31 @@ export function mountStylesPanel(editor: Editor, host: HTMLElement): StylesPanel
   refresh();
   place();
 
+  function setCollapsed(next: boolean): void {
+    collapsed = next;
+    writeCollapsed(next);
+    refresh();
+    schedule();
+  }
+
+  closeBtn.addEventListener('click', () => {
+    setCollapsed(true);
+    // Hand focus somewhere sensible rather than letting it fall to <body>,
+    // which would strand a keyboard user with no obvious place to be.
+    reopen.focus();
+  });
+  reopen.addEventListener('click', () => {
+    setCollapsed(false);
+    closeBtn.focus();
+  });
+
   return {
     el: root,
+    get collapsed() {
+      return collapsed;
+    },
+    collapse: () => setCollapsed(true),
+    expand: () => setCollapsed(false),
     dispose() {
       for (const u of unsubscribers) u();
       win.removeEventListener('resize', schedule);
@@ -849,6 +927,7 @@ export function mountStylesPanel(editor: Editor, host: HTMLElement): StylesPanel
       root.removeEventListener('pointerdown', stop);
       root.removeEventListener('keydown', stop);
       root.removeEventListener('wheel', stop);
+      reopen.remove();
       root.remove();
     },
   };

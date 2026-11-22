@@ -698,8 +698,16 @@ describe('new board', () => {
     sel.value = 'kanban';
     q<HTMLButtonElement>('.lib-new .lib-primary').click();
     await flush();
+    // Boards must be named at creation, so the dialog comes first.
+    const input = q<HTMLInputElement>('.lib-dialog-input');
+    expect(input).toBeTruthy();
+    expect(create).not.toHaveBeenCalled();
+    input.value = 'Sprint 14';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    q<HTMLButtonElement>('.lib-dialog-actions .lib-primary').click();
+    await flush();
     const [title, doc] = create.mock.calls[0] as [string, Doc];
-    expect(title).toBe('Kanban board');
+    expect(title).toBe('Sprint 14');
     expect(Object.values(doc.pages[0]?.shapes ?? {}).filter((s) => s.type === 'frame').length).toBe(3);
     expect(onOpen).toHaveBeenCalledWith('new1');
   });
@@ -709,6 +717,11 @@ describe('new board', () => {
     await mount(fs);
     fs.failures.set('create', new BoardFsError('disk-full', 'full'));
     q<HTMLButtonElement>('.lib-new .lib-primary').click();
+    await flush();
+    const input = q<HTMLInputElement>('.lib-dialog-input');
+    input.value = 'Doomed board';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    q<HTMLButtonElement>('.lib-dialog-actions .lib-primary').click();
     await flush();
     expect(q('.lib-notice').textContent).toContain('disk is full');
     expect(q<HTMLButtonElement>('.lib-new .lib-primary').disabled).toBe(false);
@@ -832,5 +845,81 @@ describe('refresh', () => {
     await handle.refresh();
     expect(cardEls().length).toBe(3);
     expect(q<HTMLElement>('.lib-notice').hidden).toBe(false);
+  });
+});
+
+describe('naming a board at creation', () => {
+  it('refuses an empty name', async () => {
+    const fs = new FakeFs(sample());
+    const create = vi.spyOn(fs, 'create');
+    await mount(fs);
+    q<HTMLButtonElement>('.lib-new .lib-primary').click();
+    await flush();
+    const input = q<HTMLInputElement>('.lib-dialog-input');
+    input.value = '   ';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    const ok = q<HTMLButtonElement>('.lib-dialog-actions .lib-primary');
+    expect(ok.disabled).toBe(true);
+    ok.click();
+    await flush();
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it('refuses characters Windows will not accept in a filename', async () => {
+    const fs = new FakeFs(sample());
+    await mount(fs);
+    q<HTMLButtonElement>('.lib-new .lib-primary').click();
+    await flush();
+    const input = q<HTMLInputElement>('.lib-dialog-input');
+    input.value = 'Q1/Q2 plan';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    expect(q<HTMLButtonElement>('.lib-dialog-actions .lib-primary').disabled).toBe(true);
+    expect(q('.lib-dialog-hint').textContent).toContain('cannot contain');
+  });
+
+  it('warns about a duplicate name but still allows it', async () => {
+    const fs = new FakeFs(sample());
+    const create = vi.spyOn(fs, 'create');
+    await mount(fs);
+    const existing = (await fs.list())[0]!.title;
+    q<HTMLButtonElement>('.lib-new .lib-primary').click();
+    await flush();
+    const input = q<HTMLInputElement>('.lib-dialog-input');
+    input.value = existing;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    const ok = q<HTMLButtonElement>('.lib-dialog-actions .lib-primary');
+    expect(q('.lib-dialog-hint').textContent).toContain('already have a board');
+    expect(ok.disabled).toBe(false);
+    ok.click();
+    await flush();
+    expect(create).toHaveBeenCalled();
+  });
+
+  it('cancelling creates nothing', async () => {
+    const fs = new FakeFs(sample());
+    const create = vi.spyOn(fs, 'create');
+    await mount(fs);
+    q<HTMLButtonElement>('.lib-new .lib-primary').click();
+    await flush();
+    const buttons = Array.from(document.querySelectorAll<HTMLButtonElement>('.lib-dialog-actions .lib-btn'));
+    const cancel = buttons.find((b) => b.textContent === 'Cancel');
+    cancel?.click();
+    await flush();
+    expect(create).not.toHaveBeenCalled();
+    expect(q<HTMLElement>('.lib-dialog-backdrop').hidden).toBe(true);
+  });
+
+  it('trims surrounding whitespace from the name', async () => {
+    const fs = new FakeFs(sample());
+    const create = vi.spyOn(fs, 'create');
+    await mount(fs);
+    q<HTMLButtonElement>('.lib-new .lib-primary').click();
+    await flush();
+    const input = q<HTMLInputElement>('.lib-dialog-input');
+    input.value = '  Retro  ';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    q<HTMLButtonElement>('.lib-dialog-actions .lib-primary').click();
+    await flush();
+    expect((create.mock.calls[0] as [string, unknown])[0]).toBe('Retro');
   });
 });

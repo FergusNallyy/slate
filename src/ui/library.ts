@@ -698,7 +698,24 @@ export function mountLibrary(host: HTMLElement, fs: BoardFs, opts: LibraryOption
   const dlgCancel = button('lib-btn', 'Cancel');
   const dlgConfirm = button('lib-btn lib-danger', 'Delete forever');
   dlgActions.append(dlgCancel, dlgConfirm);
-  dlg.append(dlgTitle, dlgText, dlgActions);
+
+  // Name field, used when the dialog is asking for a board name rather than
+  // confirming a deletion. Hidden in confirm mode.
+  const dlgField = el('div', 'lib-dialog-field');
+  dlgField.hidden = true;
+  const dlgInput = document.createElement('input');
+  dlgInput.type = 'text';
+  dlgInput.className = 'lib-dialog-input';
+  dlgInput.id = 'lib-dlg-input';
+  dlgInput.maxLength = 80;
+  dlgInput.autocomplete = 'off';
+  dlgInput.spellcheck = false;
+  const dlgLabel = el('label', 'lib-dialog-label', 'Board name');
+  dlgLabel.setAttribute('for', dlgInput.id);
+  const dlgHint = el('p', 'lib-dialog-hint');
+  dlgField.append(dlgLabel, dlgInput, dlgHint);
+
+  dlg.append(dlgTitle, dlgText, dlgField, dlgActions);
   dlgBackdrop.append(dlg);
 
   root.append(header, notice, count, body, dlgBackdrop);
@@ -1357,6 +1374,91 @@ export function mountLibrary(host: HTMLElement, fs: BoardFs, opts: LibraryOption
   let dlgReturnFocus: HTMLElement | null = null;
   let dlgCard: Card | null = null;
   let dlgPending = false;
+  /** 'confirm' is the destructive purge dialog; 'name' is the create prompt. */
+  let dlgMode: 'confirm' | 'name' = 'confirm';
+
+  /**
+   * Ask for a board name. Resolves to the trimmed name, or null if cancelled.
+   *
+   * A board is a real file on disk, and "Untitled board", "Untitled board 2"
+   * is how a library becomes unsearchable. Naming it at creation costs one
+   * keystroke-worth of effort and makes the gallery legible forever after.
+   */
+  function askName(initial: string, existing: readonly string[]): Promise<string | null> {
+    return new Promise((resolve) => {
+      if (dlgBackdrop.hidden === false) {
+        resolve(null);
+        return;
+      }
+      dlgReturnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      dlgMode = 'name';
+      dlgTitle.textContent = 'Name this board';
+      dlgText.textContent = '';
+      dlgText.hidden = true;
+      dlgField.hidden = false;
+      dlgInput.value = initial;
+      dlgHint.textContent = '';
+      dlgConfirm.textContent = 'Create board';
+      dlgConfirm.className = 'lib-btn lib-primary';
+      dlgCancel.disabled = false;
+      dlgBackdrop.hidden = false;
+
+      const taken = new Set(existing.map((t) => t.trim().toLowerCase()));
+
+      const validate = (): boolean => {
+        const v = dlgInput.value.trim();
+        if (v.length === 0) {
+          dlgHint.textContent = 'Give the board a name.';
+          dlgConfirm.disabled = true;
+          return false;
+        }
+        // Windows forbids these outright, and the name becomes a filename.
+        if (/[\\/:*?"<>|]/.test(v)) {
+          dlgHint.textContent = 'A name cannot contain \\ / : * ? " < > |';
+          dlgConfirm.disabled = true;
+          return false;
+        }
+        // A duplicate is allowed — ids keep the files distinct — but say so,
+        // because two identical rows in the gallery is a confusing surprise.
+        dlgHint.textContent = taken.has(v.toLowerCase()) ? 'You already have a board with this name.' : '';
+        dlgConfirm.disabled = false;
+        return true;
+      };
+
+      const finish = (value: string | null): void => {
+        dlgInput.removeEventListener('input', onInput);
+        dlgInput.removeEventListener('keydown', onKey);
+        dlgConfirm.removeEventListener('click', onOk);
+        dlgCancel.removeEventListener('click', onCancel);
+        dlgMode = 'confirm';
+        dlgField.hidden = true;
+        dlgText.hidden = false;
+        dlgConfirm.className = 'lib-btn lib-danger';
+        closeDialog();
+        resolve(value);
+      };
+      const onInput = (): void => void validate();
+      const onOk = (): void => {
+        if (validate()) finish(dlgInput.value.trim());
+      };
+      const onCancel = (): void => finish(null);
+      const onKey = (e: KeyboardEvent): void => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          onOk();
+        }
+      };
+
+      dlgInput.addEventListener('input', onInput);
+      dlgInput.addEventListener('keydown', onKey);
+      dlgConfirm.addEventListener('click', onOk);
+      dlgCancel.addEventListener('click', onCancel);
+
+      validate();
+      dlgInput.focus();
+      dlgInput.select();
+    });
+  }
 
   function askPurge(c: Card): void {
     if (c.busy || dlgBackdrop.hidden === false) return;
@@ -1383,6 +1485,10 @@ export function mountLibrary(host: HTMLElement, fs: BoardFs, opts: LibraryOption
   }
 
   async function confirmPurge(): Promise<void> {
+    // This listener lives for the life of the panel, so it also fires when the
+    // dialog is being used to ask for a board name. Without this guard,
+    // clicking "Create board" would run the delete path too.
+    if (dlgMode !== 'confirm') return;
     const c = dlgCard;
     if (!c || dlgPending) return;
     dlgPending = true;
@@ -1434,11 +1540,16 @@ export function mountLibrary(host: HTMLElement, fs: BoardFs, opts: LibraryOption
   // -- creation -----------------------------------------------------------------
   async function createBoard(templateId: string): Promise<void> {
     if (creating || destroyed) return;
+    const tpl = getTemplate(templateId);
+
+    // Ask BEFORE marking the UI busy: the dialog is the slow part, and
+    // showing "Creating…" while nothing is happening would be a lie.
+    const title = await askName(tpl.defaultTitle, boards.map((b) => b.title));
+    if (title === null || destroyed) return;
+
     creating = true;
     updateChrome();
     try {
-      const tpl = getTemplate(templateId);
-      const title = tpl.defaultTitle;
       const meta = await fs.create(title, tpl.build(title));
       if (destroyed) return;
       if (!boards.some((b) => b.id === meta.id)) boards.unshift({ ...meta, tags: [...meta.tags] });
