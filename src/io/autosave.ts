@@ -17,8 +17,9 @@
  *    than giving up quietly.
  */
 
-import type { BoardId, Doc } from '@/core/types';
+import type { BoardId, Doc, Transaction } from '@/core/types';
 import type { Store } from '@/core/store';
+import { getStoreInternals } from '@/core/store';
 import type { BoardFs } from '@/io/fs';
 import { BoardFsError } from '@/io/fs';
 
@@ -163,9 +164,27 @@ export function createAutosave(opts: AutosaveOpts): Autosave {
     if (dirty && !disposed) scheduleSave(SAVE_DEBOUNCE_MS);
   }
 
-  const unsubscribe = store.subscribe(() => {
+  const unsubscribe = store.subscribe((tx) => {
+    // Moving the camera is not editing. setCamera emits an ephemeral
+    // transaction, and without this guard merely panning around a board --
+    // or presenting it, which flies the camera between frames -- marks it
+    // dirty, re-saves it, and regenerates its thumbnail. Looking at a board
+    // should not rewrite it.
+    if (isEphemeralTx(tx)) return;
     touch();
   });
+
+  function isEphemeralTx(tx: Transaction): boolean {
+    try {
+      if (getStoreInternals(store).isEphemeral(tx)) return true;
+    } catch {
+      // A host-supplied Store need not come from createStore; fall through to
+      // the patch-shape check below rather than throwing on every edit.
+    }
+    // Belt and braces: a transaction that only moves the camera is never an
+    // edit, however it was produced.
+    return tx.patches.length > 0 && tx.patches.every((p) => p.op === 'camera');
+  }
 
   function touch(): void {
     if (disposed) return;

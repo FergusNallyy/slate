@@ -422,8 +422,14 @@ export function createStore(initialDoc: Doc): Store {
             if (!list) childIds.set(p.shape.parent, [p.shape.id]);
             else if (!list.includes(p.shape.id)) list.push(p.shape.id);
           }
+          // UPDATE the cached top rather than dropping it. Dropping meant the
+          // next append had to rescan every sibling to find the top index
+          // again, making a bulk insert O(n^2) — measured at ~25 seconds for
+          // 20,000 shapes, which is most of the way to the performance target
+          // spent in bookkeeping. A cold cache is left cold, because without
+          // a previous scan we cannot know this shape is actually the top.
           const top = topIndex.get(p.shape.parent);
-          if (top === undefined || p.shape.index > top) topIndex.delete(p.shape.parent);
+          if (top !== undefined && p.shape.index > top) topIndex.set(p.shape.parent, p.shape.index);
         }
         return;
       }
@@ -626,7 +632,10 @@ export function createStore(initialDoc: Doc): Store {
     if (patches.length === 0) return;
     for (const p of patches) applyPatch(p);
     if (bump) version += 1;
-    doc.modifiedAt = Date.now();
+    // Moving the camera is not modifying the board. Bumping modifiedAt for it
+    // makes merely looking at a board -- panning, or presenting it -- appear
+    // as an edit, which re-sorts the gallery and regenerates thumbnails.
+    if (!patches.every((p) => p.op === 'camera')) doc.modifiedAt = Date.now();
     emit(label, patches, null, ephemeral);
   }
 
