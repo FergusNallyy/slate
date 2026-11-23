@@ -37,6 +37,7 @@ import { createMeasureTool } from '@/tools/measure';
 import { createImageTool, attachImageInput } from '@/tools/image';
 import { createArrowTool, installArrowSync } from '@/tools/arrow';
 import { mountStylesPanel } from '@/ui/styles-panel';
+import { mountToolbar } from '@/ui/toolbar';
 import { getAssetStore } from '@/io/assets';
 import { installLiveTidy, runTidy, TIDY_MENU } from '@/layout/live-tidy';
 import { installLayoutSettleGuards } from '@/layout/animate';
@@ -55,31 +56,30 @@ import type { BackgroundStyle, GeoKind, ToolId } from '@/core/types';
 
 const BG_CYCLE: BackgroundStyle['kind'][] = ['dots', 'grid', 'lines', 'iso', 'none'];
 
-interface ToolButton {
+interface ToolKey {
   id: ToolId;
-  label: string;
   key: string;
-  title: string;
   geo?: GeoKind;
 }
 
-const TOOLBAR: ToolButton[] = [
-  { id: 'select', label: '↖', key: 'v', title: 'Select (V)' },
-  { id: 'hand', label: '✋', key: 'h', title: 'Pan (H, or hold Space)' },
-  { id: 'draw', label: '✎', key: 'p', title: 'Pen (P)' },
-  { id: 'highlighter', label: '▬', key: 'i', title: 'Highlighter (I)' },
-  { id: 'eraser', label: '⌧', key: 'e', title: 'Eraser (E)' },
-  { id: 'geo', label: '□', key: 'r', title: 'Rectangle (R)', geo: 'rect' },
-  { id: 'geo', label: '○', key: 'o', title: 'Ellipse (O)', geo: 'ellipse' },
-  { id: 'geo', label: '◇', key: 'd', title: 'Diamond (D)', geo: 'diamond' },
-  { id: 'arrow', label: '↗', key: 'a', title: 'Arrow (A)' },
-  { id: 'text', label: 'T', key: 't', title: 'Text (T)' },
-  { id: 'note', label: '▤', key: 'n', title: 'Sticky note (N)' },
-  { id: 'frame', label: '⬚', key: 'f', title: 'Frame (F)' },
-  { id: 'image', label: '▩', key: 'u', title: 'Image (U)' },
-  { id: 'laser', label: '•', key: 'l', title: 'Laser pointer (L)' },
-  { id: 'measure', label: '↔', key: 'm', title: 'Measure (M)' },
-  { id: 'eyedropper', label: '◑', key: 'c', title: 'Pick style (C)' },
+/** Single-key tool shortcuts. The rail (ui/toolbar.ts) shows the same keys. */
+const TOOL_KEYS: ToolKey[] = [
+  { id: 'select', key: 'v' },
+  { id: 'hand', key: 'h' },
+  { id: 'draw', key: 'p' },
+  { id: 'highlighter', key: 'i' },
+  { id: 'eraser', key: 'e' },
+  { id: 'geo', key: 'r', geo: 'rect' },
+  { id: 'geo', key: 'o', geo: 'ellipse' },
+  { id: 'geo', key: 'd', geo: 'diamond' },
+  { id: 'arrow', key: 'a' },
+  { id: 'text', key: 't' },
+  { id: 'note', key: 'n' },
+  { id: 'frame', key: 'f' },
+  { id: 'image', key: 'u' },
+  { id: 'laser', key: 'l' },
+  { id: 'measure', key: 'm' },
+  { id: 'eyedropper', key: 'c' },
 ];
 
 function boot(): void {
@@ -115,12 +115,16 @@ function boot(): void {
   editor.attachTools(tools);
 
   const shapeTool = createShapeTool();
+  const penTool = createDrawTool('draw');
+  const highlighterTool = createDrawTool('highlighter');
+  const eraserTool = createEraserTool('object');
+  const arrowTool = createArrowTool('elbow');
   tools.register(createSelectTool());
   tools.register(createHandTool());
   tools.register(shapeTool);
-  tools.register(createDrawTool('draw'));
-  tools.register(createDrawTool('highlighter'));
-  tools.register(createEraserTool('object'));
+  tools.register(penTool);
+  tools.register(highlighterTool);
+  tools.register(eraserTool);
   tools.register(createTextTool());
   tools.register(createNoteTool());
   tools.register(createFrameTool());
@@ -128,7 +132,7 @@ function boot(): void {
   tools.register(createEyedropperTool());
   tools.register(createMeasureTool());
   tools.register(createImageTool());
-  tools.register(createArrowTool('elbow'));
+  tools.register(arrowTool);
   tools.attach(host);
   tools.setTool('select');
 
@@ -171,7 +175,15 @@ function boot(): void {
   installLayoutSettleGuards(store);
   buildTidyMenu(app, editor);
 
-  buildToolbar(app, editor, tools, shapeTool);
+  // The settings popover (right-click a tool) needs the tool objects to apply
+  // saved settings at startup, not just when each tool is first picked.
+  const toolsById: Partial<Record<ToolId, unknown>> = {
+    draw: penTool,
+    highlighter: highlighterTool,
+    eraser: eraserTool,
+    arrow: arrowTool,
+  };
+  mountToolbar(app, editor, tools, shapeTool, { getTool: (id) => toolsById[id] });
   buildNavBar(app, editor);
   const hud = createHud(app, renderer, store, editor);
   wireGlobalKeys(editor, tools, shapeTool, renderer, hud);
@@ -333,52 +345,6 @@ function createBoardSession(opts: SessionOpts) {
       gallery?.destroy();
     },
   };
-}
-
-// ---------------------------------------------------------------------------
-// Toolbar — temporary; Wave 5's chrome agent owns the real one.
-// ---------------------------------------------------------------------------
-
-function buildToolbar(
-  app: HTMLElement,
-  editor: Editor,
-  tools: ReturnType<typeof createToolManager>,
-  shapeTool: ReturnType<typeof createShapeTool>
-): void {
-  const bar = document.createElement('div');
-  bar.className = 'toolbar';
-  bar.setAttribute('role', 'toolbar');
-  bar.setAttribute('aria-label', 'Tools');
-
-  const buttons: { el: HTMLButtonElement; spec: ToolButton }[] = [];
-
-  for (const spec of TOOLBAR) {
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.className = 'tool-btn';
-    b.textContent = spec.label;
-    b.title = spec.title;
-    b.setAttribute('aria-label', spec.title);
-    b.addEventListener('click', () => {
-      if (spec.geo) shapeTool.setKind(spec.geo);
-      tools.setTool(spec.id);
-      editor.host.focus();
-    });
-    bar.appendChild(b);
-    buttons.push({ el: b, spec });
-  }
-
-  const sync = (): void => {
-    for (const { el, spec } of buttons) {
-      const active = tools.currentId === spec.id && (!spec.geo || shapeTool.kind === spec.geo);
-      el.classList.toggle('is-active', active);
-      el.setAttribute('aria-pressed', String(active));
-    }
-  };
-  tools.subscribe(sync);
-  sync();
-
-  app.appendChild(bar);
 }
 
 // ---------------------------------------------------------------------------
@@ -624,7 +590,7 @@ function wireGlobalKeys(
       return;
     }
 
-    const spec = TOOLBAR.find((s) => s.key === e.key.toLowerCase());
+    const spec = TOOL_KEYS.find((s) => s.key === e.key.toLowerCase());
     if (spec) {
       if (spec.geo) shapeTool.setKind(spec.geo);
       tools.setTool(spec.id);

@@ -22,11 +22,43 @@
 import type { DrawShape, InkPoint, Pointer, Rect, ShapeStyle, StrokeWidth, ToolId, Vec } from '@/core/types';
 import type { Editor } from '@/editor';
 import type { Tool } from '@/tools/ToolManager';
-import { clamp, lerp, simplify, smoothInk } from '@/core/geometry';
+import { clamp, lerp, simplify } from '@/core/geometry';
 
 // -- pure maths (exported for tests) ----------------------------------------
 
-/** Mirrors geometry.ts#strokeOutline: 0 pressure still draws at 30% width. */
+/**
+ * Input stabilisation ("streamline"): each stored point moves only part of
+ * the way from the previous stored point towards the pen. Hand tremor and
+ * digitiser noise are high-frequency, so they are averaged away, while the
+ * deliberate path survives with a lag of a sample or two.
+ *
+ * It is applied as points ARRIVE rather than at render time, so the line you
+ * see while drawing is exactly the line that gets committed. (Smoothing on
+ * commit made the stroke visibly jump when you lifted the pen.)
+ *
+ * `smoothing` 0..1 is the user-facing setting; 0 stores raw samples.
+ */
+export function streamlineFactor(smoothing: number): number {
+  return clamp(smoothing, 0, 1) * 0.85;
+}
+
+export function streamlinePoint(prev: Vec, raw: Vec, smoothing: number): Vec {
+  const k = streamlineFactor(smoothing);
+  return { x: prev.x + (raw.x - prev.x) * (1 - k), y: prev.y + (raw.y - prev.y) * (1 - k) };
+}
+
+/** Screen px of travel over which simulated pressure fully catches up. */
+export const SYNTH_EASE_PX = 36;
+
+/** Move simulated pressure towards `target` in proportion to distance moved. */
+export function synthPressureStep(prev: number, target: number, segPx: number): number {
+  return prev + (target - prev) * clamp(segPx / SYNTH_EASE_PX, 0, 1);
+}
+
+/** Real pen pressure is noisy sample to sample; ease towards it. */
+export const PEN_PRESSURE_EASE = 0.4;
+
+/** Legacy pressure curve, kept for older callers: 0 pressure draws at 30%. */
 export const MIN_PRESSURE_SCALE = 0.3;
 
 export function pressureToWidth(p: number, baseWidth: number): number {
@@ -110,6 +142,18 @@ export const HIGHLIGHTER_OPACITY = 0.45;
 export interface DrawStyleOptions {
   stroke: ShapeStyle['stroke'];
   strokeWidth: StrokeWidth;
+  /** 0..1. Stabilisation against hand wobble; see streamlinePoint. */
+  smoothing: number;
+  /** 0..1. How much pressure (or, with a mouse, speed) narrows the line. */
+  thinning: number;
+  /** Taper the start and end of each stroke. */
+  taper: boolean;
+}
+
+export function defaultDrawStyle(highlighter: boolean): DrawStyleOptions {
+  return highlighter
+    ? { stroke: 't:accent4', strokeWidth: 'xl', smoothing: 0.5, thinning: 0, taper: false }
+    : { stroke: 't:ink', strokeWidth: 'm', smoothing: 0.5, thinning: 0.5, taper: true };
 }
 
 export interface DrawTool extends Tool {
@@ -120,17 +164,18 @@ export interface DrawTool extends Tool {
 
 export function createDrawTool(id: Extract<ToolId, 'draw' | 'highlighter'>): DrawTool {
   const highlighter = id === 'highlighter';
-  const style: DrawStyleOptions = {
-    stroke: highlighter ? 't:accent4' : 't:ink',
-    strokeWidth: highlighter ? 'xl' : 'm',
-  };
+  const style: DrawStyleOptions = defaultDrawStyle(highlighter);
 
   let drawing = false;
-  /** World coords. */
+  /** World coords, already stabilised. */
   let points: InkPoint[] = [];
+  /** The last RAW sample, for the distance filter. */
+  let lastRaw: Vec | null = null;
   let lastT = 0;
   let lastP = 1;
   let lastScreen: Vec | null = null;
+  /** Zoom at pen-down: a stroke keeps one width scale even if you zoom mid-stroke. */
+  let strokeZoom = 1;
 
   function shapeStyle(): ShapeStyle {
     return {
@@ -160,6 +205,8 @@ export function createDrawTool(id: Extract<ToolId, 'draw' | 'highlighter'>): Dra
       hidden: false,
       points: g.points,
       style: shapeStyle(),
+      widthScale: 1 / Math.max(strokeZoom, 1e-12),
+      ink: { thinning: clamp(style.thinning, 0, 1), taper: style.taper },
       highlighter,
       closed: false,
     };
@@ -169,18 +216,29 @@ export function createDrawTool(id: Extract<ToolId, 'draw' | 'highlighter'>): Dra
     drawing = false;
     points = [];
     lastScreen = null;
+    lastRaw = null;
     editor.renderer.setPreview([]);
+  }
+
+  /** Stabilise and store one sample. */
+  function addSample(world: Vec, p: number): void {
+    const prev = points[points.length - 1];
+    const at = prev ? streamlinePoint(prev, world, style.smoothing) : world;
+    points.push({ x: at.x, y: at.y, p });
+    lastRaw = world;
+  }
+
+  function pressureFor(p: Pointer, synth: number): number {
+    if (highlighter) return 1;
+    if (needsSynthPressure(p)) return synth;
+    const prev = points[points.length - 1];
+    return prev ? prev.p + (p.pressure - prev.p) * PEN_PRESSURE_EASE : p.pressure;
   }
 
   /** CSS px per world unit. */
   function zoom(editor: Editor): number {
     const v = editor.renderer.view;
     return v.scale / (v.dpr || 1);
-  }
-
-  function pressureFor(p: Pointer, synth: number): number {
-    if (highlighter) return 1;
-    return needsSynthPressure(p) ? synth : p.pressure;
   }
 
   function ingest(editor: Editor, samples: readonly Pointer[]): void {
@@ -194,7 +252,6 @@ export function createDrawTool(id: Extract<ToolId, 'draw' | 'highlighter'>): Dra
     }
     const dt = Math.max(now - lastT, 1);
     const target = speedToPressure(pathPx / dt);
-    const startP = lastP;
     const endP = smoothPressure(lastP, target);
     lastT = now;
     lastP = endP;
@@ -203,12 +260,19 @@ export function createDrawTool(id: Extract<ToolId, 'draw' | 'highlighter'>): Dra
     // add noise for RDP to clean up later.
     const minDist = 0.5 / Math.max(zoom(editor), 1e-12);
     const n = samples.length;
+    let prevScreen = lastScreen;
     for (let i = 0; i < n; i++) {
       const s = samples[i] as Pointer;
-      const synth = lerp(startP, endP, (i + 1) / n);
-      const last = points[points.length - 1];
-      if (last && Math.hypot(s.world.x - last.x, s.world.y - last.y) < minDist) continue;
-      points.push({ x: s.world.x, y: s.world.y, p: pressureFor(s, synth) });
+      if (lastRaw && Math.hypot(s.world.x - lastRaw.x, s.world.y - lastRaw.y) < minDist) continue;
+      // The speed estimate is per FRAME, and frames arrive unevenly, so
+      // stepping width by frame made strokes bulge and pinch. Instead ease
+      // towards it by distance travelled: width can only change gradually
+      // along the line, however jerky the timing was.
+      const segPx = prevScreen ? Math.hypot(s.screen.x - prevScreen.x, s.screen.y - prevScreen.y) : 0;
+      prevScreen = s.screen;
+      const prevP = points[points.length - 1]?.p ?? endP;
+      const synth = synthPressureStep(prevP, endP, segPx);
+      addSample(s.world, pressureFor(s, synth));
     }
     lastScreen = samples[n - 1]?.screen ?? lastScreen;
     editor.renderer.setPreview([buildShape(points)]);
@@ -233,10 +297,12 @@ export function createDrawTool(id: Extract<ToolId, 'draw' | 'highlighter'>): Dra
     onPointerDown(editor, p) {
       drawing = true;
       points = [];
+      lastRaw = null;
+      strokeZoom = zoom(editor);
       lastT = performance.now();
       lastP = highlighter ? 1 : needsSynthPressure(p) ? 0.9 : p.pressure;
       lastScreen = p.screen;
-      points.push({ x: p.world.x, y: p.world.y, p: pressureFor(p, lastP) });
+      addSample(p.world, pressureFor(p, lastP));
       editor.renderer.setPreview([buildShape(points)]);
     },
 
@@ -247,15 +313,17 @@ export function createDrawTool(id: Extract<ToolId, 'draw' | 'highlighter'>): Dra
 
     onPointerUp(editor, p) {
       if (!drawing) return;
+      // Stabilisation trails the pen slightly; finish exactly where it lifted
+      // so a line drawn to a point actually reaches it.
       const last = points[points.length - 1];
       if (last && (last.x !== p.world.x || last.y !== p.world.y)) {
-        points.push({ x: p.world.x, y: p.world.y, p: pressureFor(p, lastP) });
+        points.push({ x: p.world.x, y: p.world.y, p: last.p });
       }
       const g = strokeGeometry(points);
-      // Smooth BEFORE simplifying. Simplify picks a subset of the real
-      // samples, so running it first would lock the digitiser's jitter into
-      // the points that survive and leave nothing to average it out with.
-      const simplified = simplify(smoothInk(g.points), simplifyTolerance(zoom(editor)));
+      // The points are already stabilised, so this only thins them for
+      // storage. The tolerance is a fraction of a screen pixel: anything
+      // coarser makes curves visibly polygonal.
+      const simplified = simplify(g.points, simplifyTolerance(strokeZoom, 0.2));
       const draft = buildShape([]);
       reset(editor);
       if (simplified.length === 0) return;
@@ -275,6 +343,8 @@ export function createDrawTool(id: Extract<ToolId, 'draw' | 'highlighter'>): Dra
           hidden: false,
           points: re.points,
           style: draft.style,
+          widthScale: draft.widthScale,
+          ink: draft.ink,
           highlighter,
           closed: false,
         } as Partial<DrawShape> & Pick<DrawShape, 'type'>);

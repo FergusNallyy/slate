@@ -482,7 +482,8 @@ describe('toolbar', () => {
 
   it('shows each shortcut in the tooltip', () => {
     const { parent } = mount();
-    expect(btn(parent, 'draw').title).toBe('Pen (P)');
+    expect(btn(parent, 'draw').title).toBe('Pen (P) — Right-click for settings');
+    expect(btn(parent, 'select').title).toBe('Select (V)');
     expect(btn(parent, 'hand').title).toContain('(H)');
     for (const spec of TOOL_GROUPS.flat()) {
       expect(btn(parent, spec.id).getAttribute('aria-keyshortcuts')).toBe(spec.key);

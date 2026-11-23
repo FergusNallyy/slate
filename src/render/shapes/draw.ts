@@ -1,11 +1,12 @@
 /**
- * Freehand ink. The variable-width outline from geometry.strokeOutline is built
- * once per (shape id, points identity, width) into a CachedPath, so the backend
+ * Freehand ink. The variable-width outline from core/ink.ts is built once per
+ * (shape id, points identity, width) into a CachedPath, so the backend
  * compiles a Path2D once and per-frame cost is a single fill.
  */
 
-import { distToPolyline, pointInPolygon, rotatePoint, strokeOutline } from '@/core/geometry';
-import type { DrawShape, InkPoint, Rect, Vec } from '@/core/types';
+import { distToPolyline, pointInPolygon, rotatePoint } from '@/core/geometry';
+import { inkOutline } from '@/core/ink';
+import type { DrawShape, InkParams, InkPoint, Rect, Vec } from '@/core/types';
 import type { CachedPath, PathSink } from '@/render/backends/types';
 import type { ShapeUtil } from '@/render/shapes';
 import { hachureFor } from '@/render/shapes/hachure';
@@ -18,7 +19,22 @@ export const HIGHLIGHTER_ALPHA = 0.4;
 /** Effective ink width in local units. */
 export function inkWidth(s: DrawShape): number {
   const w = strokeWidthOf(s.style.strokeWidth);
-  return s.highlighter ? w * HIGHLIGHTER_SCALE : w;
+  // widthScale captures the zoom the stroke was drawn at, so the pen felt the
+  // same thickness on screen whatever the zoom. See DrawShape.widthScale.
+  const scale = typeof s.widthScale === 'number' && s.widthScale > 0 ? s.widthScale : 1;
+  return (s.highlighter ? w * HIGHLIGHTER_SCALE : w) * scale;
+}
+
+/** The stroke's pressure response; older strokes predate the field. */
+export function inkParamsOf(s: DrawShape): InkParams {
+  if (s.ink) return s.ink;
+  return { thinning: s.highlighter ? 0 : 0.7, taper: !s.highlighter };
+}
+
+/** The filled outline of a stroke, in local units. */
+export function outlineOf(s: DrawShape): Vec[] {
+  const ink = inkParamsOf(s);
+  return inkOutline(s.points, { size: inkWidth(s), thinning: ink.thinning, taper: ink.taper });
 }
 
 /**
@@ -104,11 +120,27 @@ function traceSmoothLoop(p: PathSink, pts: readonly Vec[]): void {
   p.closePath();
 }
 
+/** SVG twin of traceSmoothLoop, so exported ink matches what is on screen. */
+export function smoothLoopD(pts: readonly Vec[]): string {
+  const n = pts.length;
+  if (n < 3) return polyD(pts, true);
+  const mx = (i: number): string => num(((pts[i % n] as Vec).x + (pts[(i + 1) % n] as Vec).x) / 2);
+  const my = (i: number): string => num(((pts[i % n] as Vec).y + (pts[(i + 1) % n] as Vec).y) / 2);
+  let d = `M${mx(n - 1)} ${my(n - 1)}`;
+  for (let i = 0; i < n; i++) {
+    const c = pts[i] as Vec;
+    d += `Q${num(c.x)} ${num(c.y)} ${mx(i)} ${my(i)}`;
+  }
+  return d + 'Z';
+}
+
 function entryFor(s: DrawShape): InkEntry {
   const width = inkWidth(s);
+  const ink = inkParamsOf(s);
+  const sig = `${ink.thinning}|${ink.taper ? 1 : 0}`;
   const hit = inkCache.get(s.id);
-  if (hit && hit.points === s.points && hit.n === s.points.length && hit.width === width) return hit;
-  const outline = strokeOutline(s.points, width, !s.highlighter);
+  if (hit && hit.points === s.points && hit.n === s.points.length && hit.width === width && hit.sig === sig) return hit;
+  const outline = outlineOf(s);
   const path: CachedPath = hit
     ? hit.path
     : { id: `ink:${s.id}`, version: 0, build: () => undefined };
@@ -117,7 +149,7 @@ function entryFor(s: DrawShape): InkEntry {
   };
   path.version++;
   if (!hit && inkCache.size >= INK_CACHE_LIMIT) inkCache.clear();
-  const entry: InkEntry = { points: s.points, n: s.points.length, width, outline, path, sig: '' };
+  const entry: InkEntry = { points: s.points, n: s.points.length, width, outline, path, sig };
   inkCache.set(s.id, entry);
   return entry;
 }
@@ -241,14 +273,14 @@ export const drawUtil: ShapeUtil<DrawShape> = {
 
   toSvg(s, resolve) {
     if (s.points.length === 0) return '';
-    const outline = strokeOutline(s.points, inkWidth(s), !s.highlighter);
+    const outline = outlineOf(s);
     const c = esc(resolve(s.style.stroke));
     const op = s.highlighter ? s.opacity * HIGHLIGHTER_ALPHA : s.opacity;
     let out = '';
     if (s.closed && s.style.fillStyle !== 'none' && s.points.length > 2) {
       out += `<path d="${polyD(s.points, true)}" ${svgFillAttrs(s.style, resolve)} stroke="none"/>`;
     }
-    out += `<path d="${polyD(outline, true)}" fill="${c}"${s.highlighter ? ' style="mix-blend-mode:multiply"' : ''}/>`;
+    out += `<path d="${smoothLoopD(outline)}" fill="${c}"${s.highlighter ? ' style="mix-blend-mode:multiply"' : ''}/>`;
     return `<g opacity="${num(op)}">${out}</g>`;
   },
 };

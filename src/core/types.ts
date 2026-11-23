@@ -173,11 +173,40 @@ export interface GeoShape extends ShapeBase {
   label: TextProps;
 }
 
+export interface InkParams {
+  thinning: number;
+  taper: boolean;
+}
+
 export interface DrawShape extends ShapeBase {
   type: 'draw';
   /** Local coords relative to (x, y). Simplified on commit. */
   points: InkPoint[];
   style: ShapeStyle;
+  /**
+   * Multiplies the stroke width the `strokeWidth` token implies.
+   *
+   * Set to 1/zoom when the stroke is committed, so the pen feels the same
+   * thickness on screen whatever the zoom. Without it the width token is a
+   * fixed WORLD size, so an `m` pen is a 0.4px hairline when drawn zoomed
+   * out and a 40px marker when drawn zoomed in — the same pen producing
+   * wildly different marks on one board.
+   *
+   * The width stays in world units, so a finished stroke still scales with
+   * the drawing when you zoom. This only fixes what it is scaled FROM.
+   * Absent (older strokes) means 1.
+   */
+  widthScale?: number;
+  /**
+   * How the outline responds to pressure, captured from the pen's settings
+   * when the stroke was drawn so changing the pen later never restyles old
+   * ink. `thinning` 0..1: 0 is a uniform line, 1 lets light pressure take it
+   * to nothing. `taper`: taper the ends.
+   *
+   * Absent (older strokes) means the original behaviour: thinning 0.7, taper
+   * unless it is a highlighter.
+   */
+  ink?: InkParams;
   /** Multiply blend, fat soft stroke. */
   highlighter: boolean;
   /** Closed strokes get filled. */

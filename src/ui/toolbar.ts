@@ -13,7 +13,11 @@ import type { GeoKind, ToolId } from '@/core/types';
 import type { Editor } from '@/editor';
 import type { ToolManager } from '@/tools/ToolManager';
 import { createMenu, svgIcon, type MenuHandle } from './context-menu';
+import { mountToolSettings, type ToolSettingsHandle } from './tool-settings';
 import './chrome.css';
+
+const SETTINGS_HINT = 'Right-click for settings';
+const LONG_PRESS_MS = 500;
 
 export interface ToolSpec {
   id: ToolId;
@@ -23,32 +27,128 @@ export interface ToolSpec {
   icon: string;
   /** Appended to the tooltip. */
   hint?: string;
+  /** One line shown in the settings popover of tools that have no options. */
+  desc?: string;
 }
 
+/**
+ * Tool icons: original 24x24 stroke drawings (stroke/width/caps come from CSS).
+ * Each path group starts with ' M' so `svgIcon` can split it.
+ */
 export const TOOL_GROUPS: ToolSpec[][] = [
   [
-    { id: 'select', label: 'Select', key: 'V', icon: 'M5 3l14 7-6 2-2 6z' },
-    { id: 'hand', label: 'Pan', key: 'H', icon: 'M8 13V6a1.5 1.5 0 013 0v5 M11 5a1.5 1.5 0 013 0v6 M14 7.5a1.5 1.5 0 013 0V15a6 6 0 01-6 6h-1a6 6 0 01-5-2.7L4 14a1.5 1.5 0 012.3-1.8L8 14', hint: 'or hold Space' },
+    {
+      id: 'select',
+      label: 'Select',
+      key: 'V',
+      // Pointer arrow with a short tail.
+      icon: 'M5.5 3.5l13 6.3-5.6 1.6 3.4 5.6-2.4 1.4-3.3-5.6-4.1 4z',
+      desc: 'Click to pick shapes, drag to box-select, then move, resize or rotate them.',
+    },
+    {
+      id: 'hand',
+      label: 'Pan',
+      key: 'H',
+      // Open hand: four fingers, thumb, palm.
+      icon: 'M8 14V6.5a1.5 1.5 0 013 0V11 M11 11V4.5a1.5 1.5 0 013 0V11 M14 11V6a1.5 1.5 0 013 0v5 M17 11V8.5a1.5 1.5 0 013 0V15a6 6 0 01-6 6h-1.2a6 6 0 01-4.7-2.3L4.4 14.8a1.5 1.5 0 012.3-1.9L8 14.5',
+      hint: 'or hold Space',
+      desc: 'Drag the canvas to move around. Scroll or pinch to zoom.',
+    },
   ],
   [
-    { id: 'draw', label: 'Pen', key: 'P', icon: 'M4 20l1-4L16 5a2.1 2.1 0 013 3L8 19z M14 7l3 3' },
-    { id: 'highlighter', label: 'Highlighter', key: 'I', icon: 'M14 4l6 6-8 8-6-6z M6 12l-2 6 2 2 6-2 M4 21h6' },
-    { id: 'eraser', label: 'Eraser', key: 'E', icon: 'M7 20h12 M5.5 14.5l8-8a2 2 0 013 0l2 2a2 2 0 010 3L11 19H8l-2.5-2.5a2 2 0 010-2z' },
+    {
+      id: 'draw',
+      label: 'Pen',
+      key: 'P',
+      // Pencil above a drawn squiggle.
+      icon: 'M16.5 3.5l4 4L9 19l-5 1 1-5z M14 6l4 4 M11 21.5c1.3-1.8 2.6-1.8 3.5 0s2.3 1.8 3.5 0 2.2-1.6 3-.6',
+    },
+    {
+      id: 'highlighter',
+      label: 'Highlighter',
+      key: 'I',
+      // Chisel-tip marker with a swipe underneath.
+      icon: 'M14.5 3.5l6 6-7.5 7.5-6-6z M7 11l-1.2 5.5L3.5 19h5.2l2.3-1.8 M13.5 21h7',
+    },
+    {
+      id: 'eraser',
+      label: 'Eraser',
+      key: 'E',
+      // Angled eraser block, split into rubber and sleeve, over a ground line.
+      icon: 'M5.5 14.5l8.6-8.6a2 2 0 012.8 0l3.2 3.2a2 2 0 010 2.8L12.5 19.5H8L5.5 17a2 2 0 010-2.5z M9.7 10.3l7 7 M12.5 19.5H21',
+    },
   ],
   [
     { id: 'geo', label: 'Shapes', key: 'R', icon: '', hint: 'click again for more' },
-    { id: 'arrow', label: 'Arrow', key: 'A', icon: 'M5 19L19 5 M9 5h10v10' },
-    { id: 'text', label: 'Text', key: 'T', icon: 'M5 6V4h14v2 M12 4v16 M9 20h6' },
-    { id: 'note', label: 'Sticky note', key: 'N', icon: 'M5 4h14v10l-6 6H5z M13 20v-6h6' },
-    { id: 'frame', label: 'Frame', key: 'F', icon: 'M7 3v18 M17 3v18 M3 7h18 M3 17h18' },
-    { id: 'image', label: 'Image', key: 'U', icon: 'M3 5h18v14H3z M3 16l5-5 4 4 3-3 6 6 M9 9.5h.01' },
+    {
+      id: 'arrow',
+      label: 'Arrow',
+      key: 'A',
+      // Diagonal shaft with an open arrowhead.
+      icon: 'M4.5 19.5L19 5 M9.5 5H19v9.5',
+    },
+    {
+      id: 'text',
+      label: 'Text',
+      key: 'T',
+      // A capital T.
+      icon: 'M5 7V5h14v2 M12 5v14 M9 19h6',
+    },
+    {
+      id: 'note',
+      label: 'Sticky note',
+      key: 'N',
+      // Note with a folded bottom-right corner and two lines of writing.
+      icon: 'M5 4h14v10.5L13.5 20H5z M13.5 20v-4a1.5 1.5 0 011.5-1.5h4 M8.5 8.5h7 M8.5 12h3.5',
+      desc: 'Click to drop a sticky note, then type. Notes grow with their text.',
+    },
+    {
+      id: 'frame',
+      label: 'Frame',
+      key: 'F',
+      // Crop-mark corners: a frame is a region you lay content onto.
+      icon: 'M6 2.5v13a2.5 2.5 0 002.5 2.5h13 M2.5 6h13A2.5 2.5 0 0118 8.5v13',
+      desc: 'Drag out a frame to group and present a region. Shapes dropped inside move with it.',
+    },
+    {
+      id: 'image',
+      label: 'Image',
+      key: 'U',
+      // Picture: border, sun, mountains.
+      icon: 'M4 4h16a1 1 0 011 1v14a1 1 0 01-1 1H4a1 1 0 01-1-1V5a1 1 0 011-1z M9 7.5a1.5 1.5 0 100 3 1.5 1.5 0 000-3z M3 17l5.5-5.5 4 4 3-3L21 18',
+      desc: 'Choose an image file to place on the canvas. You can also paste or drop images.',
+    },
   ],
   [
-    { id: 'laser', label: 'Laser pointer', key: 'L', icon: 'M12 10a2 2 0 100 4 2 2 0 000-4z M12 3v3 M12 18v3 M3 12h3 M18 12h3' },
-    { id: 'measure', label: 'Measure', key: 'M', icon: 'M3 15L15 3l6 6L9 21z M8 10l2 2 M11 7l2 2 M5 13l2 2' },
-    { id: 'eyedropper', label: 'Pick style', key: 'C', icon: 'M14 7l3 3 M16 4l4 4-2 2-4-4z M14 8L5 17v3h3l9-9' },
+    {
+      id: 'laser',
+      label: 'Laser pointer',
+      key: 'L',
+      // Pointer body with a glowing dot and rays.
+      icon: 'M3.5 20.5l9-9 M16 8.2a2.2 2.2 0 100 4.4 2.2 2.2 0 000-4.4z M16 3v2 M16 16v2 M10 10.4h2 M20 10.4h2 M11.8 6.2l1.3 1.3 M20.2 6.2l-1.3 1.3',
+      desc: 'Hold and drag to point at things. The trail fades away and nothing is saved.',
+    },
+    {
+      id: 'measure',
+      label: 'Measure',
+      key: 'M',
+      // Diagonal ruler with graduated ticks.
+      icon: 'M3.5 16.5l13-13 4 4-13 13z M6.5 13.5l2 2 M9.5 10.5l1.5 1.5 M12.5 7.5l2 2 M3.5 16.5l1 1',
+      desc: 'Drag between two points to read the distance and angle.',
+    },
+    {
+      id: 'eyedropper',
+      label: 'Pick style',
+      key: 'C',
+      // Pipette: bulb at top right, tube running down to the tip.
+      icon: 'M15.2 6.2l2.6 2.6 M16.5 3.6a2 2 0 012.9 0l1 1a2 2 0 010 2.9L18 10 14 6z M14.8 7.2L5.5 16.5 4.5 20l3.5-1 9.3-9.3',
+      desc: 'Click a shape to copy its colours and line style onto the next shapes you draw.',
+    },
   ],
 ];
+
+/** Tools that get a settings panel with real controls. */
+export const TOOLS_WITH_SETTINGS: ReadonlySet<ToolId> = new Set<ToolId>(['draw', 'highlighter', 'eraser', 'arrow', 'geo']);
 
 export const GEO_KINDS: { kind: GeoKind; label: string; key?: string; icon: string }[] = [
   { kind: 'rect', label: 'Rectangle', key: 'R', icon: 'M4 6h16v12H4z' },
@@ -76,10 +176,23 @@ export interface ShapeKindControl {
   setKind(kind: GeoKind): void;
 }
 
+export interface ToolbarOptions {
+  /**
+   * Resolve a registered tool by id (e.g. `(id) => registry.get(id)`). Lets the
+   * settings popover restore saved settings for tools that are not active yet.
+   * Without it, a tool's settings apply the first time it becomes active.
+   */
+  getTool?: (id: ToolId) => unknown;
+  /** Storage override (tests). */
+  storage?: () => Pick<Storage, 'getItem' | 'setItem'> | null;
+}
+
 export interface ToolbarHandle {
   readonly el: HTMLElement;
   /** The flyout menu, exposed for tests and hosts. */
   readonly shapeMenu: MenuHandle;
+  /** The right-click settings popover. */
+  readonly settings: ToolSettingsHandle;
   destroy(): void;
 }
 
@@ -87,7 +200,8 @@ export function mountToolbar(
   parent: HTMLElement,
   editor: Editor,
   tools: ToolManager,
-  shapeTool: ShapeKindControl
+  shapeTool: ShapeKindControl,
+  opts: ToolbarOptions = {}
 ): ToolbarHandle {
   const rail = document.createElement('div');
   rail.className = 'sl-rail';
@@ -118,7 +232,9 @@ export function mountToolbar(
       b.className = 'sl-rail-btn';
       b.dataset.tool = spec.id;
       b.tabIndex = -1;
-      b.title = toolTitle(spec);
+      const configurable = TOOLS_WITH_SETTINGS.has(spec.id);
+      b.title = configurable ? `${toolTitle(spec)} — ${SETTINGS_HINT}` : toolTitle(spec);
+      if (configurable) b.dataset.hasSettings = 'true';
       b.setAttribute('aria-label', spec.label);
       b.setAttribute('aria-keyshortcuts', spec.key);
       b.setAttribute('aria-pressed', 'false');
@@ -189,7 +305,7 @@ export function mountToolbar(
       shownKind = kind;
       const def = GEO_KINDS.find((g) => g.kind === kind) ?? (GEO_KINDS[0] as (typeof GEO_KINDS)[number]);
       shapeIcon.replaceChildren(svgIcon(def.icon));
-      geoButton.title = `Shapes: ${def.label} (R) — click again for more`;
+      geoButton.title = `Shapes: ${def.label} (R) — click again for more. ${SETTINGS_HINT}`;
       geoButton.setAttribute('aria-label', `Shapes, ${def.label}`);
     }
     // Roving tabindex: the active tool is the single tab stop.
@@ -198,11 +314,74 @@ export function mountToolbar(
     for (const b of order) b.tabIndex = b === keep ? 0 : -1;
   }
 
-  const unsub = tools.subscribe(sync);
+  // -- settings popover ---------------------------------------------------
+
+  const settings = mountToolSettings({
+    tools,
+    shapeTool,
+    specs: TOOL_GROUPS.flat(),
+    geoKinds: GEO_KINDS,
+    ...(opts.getTool ? { getTool: opts.getTool } : {}),
+    ...(opts.storage ? { storage: opts.storage } : {}),
+    onChange: () => sync(),
+  });
+
+  function openSettings(b: HTMLButtonElement): void {
+    const id = b.dataset.tool as ToolId;
+    shapeMenu.close(false);
+    if (tools.currentId !== id) tools.setTool(id);
+    sync();
+    settings.open(id, b);
+  }
+
+  const unsub = tools.subscribe((id) => {
+    settings.applySaved(id);
+    sync();
+  });
+  settings.applySaved();
+
+  let suppressClick = false;
+  let pressTimer = 0;
+  let pressAt: { x: number; y: number } | null = null;
+  const cancelPress = (): void => {
+    window.clearTimeout(pressTimer);
+    pressAt = null;
+  };
+
+  scroller.addEventListener('contextmenu', (e) => {
+    const b = (e.target as HTMLElement).closest('.sl-rail-btn') as HTMLButtonElement | null;
+    if (!b) return;
+    e.preventDefault();
+    e.stopPropagation();
+    openSettings(b);
+  });
+
+  // Touch / pen: long-press opens the same popover.
+  scroller.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'mouse') return;
+    const b = (e.target as HTMLElement).closest('.sl-rail-btn') as HTMLButtonElement | null;
+    if (!b) return;
+    cancelPress();
+    pressAt = { x: e.clientX, y: e.clientY };
+    pressTimer = window.setTimeout(() => {
+      pressAt = null;
+      suppressClick = true;
+      openSettings(b);
+    }, LONG_PRESS_MS);
+  });
+  scroller.addEventListener('pointermove', (e) => {
+    if (pressAt && Math.hypot(e.clientX - pressAt.x, e.clientY - pressAt.y) > 8) cancelPress();
+  });
+  scroller.addEventListener('pointerup', cancelPress);
+  scroller.addEventListener('pointercancel', cancelPress);
 
   scroller.addEventListener('click', (e) => {
     const b = (e.target as HTMLElement).closest('.sl-rail-btn') as HTMLButtonElement | null;
     if (!b) return;
+    if (suppressClick) {
+      suppressClick = false;
+      return;
+    }
     const id = b.dataset.tool as ToolId;
     if (id === 'geo') {
       if (tools.currentId === 'geo') {
@@ -225,6 +404,12 @@ export function mountToolbar(
     if (!t) return;
     const i = order.indexOf(t);
     let next = -1;
+    if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
+      e.preventDefault();
+      e.stopPropagation();
+      openSettings(t);
+      return;
+    }
     if (e.key === 'ArrowDown') next = (i + 1) % order.length;
     else if (e.key === 'ArrowUp') next = (i - 1 + order.length) % order.length;
     else if (e.key === 'Home') next = 0;
@@ -248,11 +433,6 @@ export function mountToolbar(
     }
   });
 
-  geoButton.addEventListener('contextmenu', (e) => {
-    e.preventDefault();
-    openFlyout('menu');
-  });
-
   // The flyout must follow the rail when the user scrolls it.
   scroller.addEventListener('scroll', () => shapeMenu.close(false), { passive: true });
 
@@ -262,8 +442,11 @@ export function mountToolbar(
   return {
     el: rail,
     shapeMenu,
+    settings,
     destroy() {
       unsub();
+      cancelPress();
+      settings.destroy();
       shapeMenu.destroy();
       rail.remove();
     },

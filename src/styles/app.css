@@ -80,8 +80,9 @@ body {
 /* Dev HUD — becomes the real perf HUD in Wave 5. */
 .dev-hud {
   position: absolute;
-  top: 10px;
-  left: 10px;
+  /* Bottom-left, clear of the tool rail. */
+  bottom: 10px;
+  left: 76px;
   z-index: 10;
   padding: 8px 10px;
   border: 1px solid var(--ui-border);
