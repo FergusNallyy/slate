@@ -5,12 +5,27 @@
  */
 
 import { distToPolyline, pointInPolygon, rotatedBounds } from '@/core/geometry';
+import {
+  AVG_CHAR_EM,
+  BAR_HEIGHT_EM,
+  FADE_BAND,
+  LABEL_LEGIBLE_FONT_PX,
+  LABEL_NONE_FONT_PX,
+  LABEL_TRUNCATED,
+  baseTextOf,
+  fitChars,
+  labelMode,
+  newTextBlend,
+  textBlend,
+  type TextBlend,
+} from '@/render/semantic';
 import type {
   Color,
   DetailTier,
   GeoKind,
   GeoShape,
   Rect,
+  Shape,
   ShapeBase,
   ShapeStyle,
   StrokeWidth,
@@ -95,9 +110,88 @@ export function activeDetail(detail: DetailTier[] | undefined, onScreenPx: numbe
   return null;
 }
 
+const labelBlend: TextBlend = newTextBlend();
+/** Font px at which the glyph layer has fully replaced the grey bar. */
+const LABEL_SOLID_FONT_PX = LABEL_LEGIBLE_FONT_PX * (1 + FADE_BAND);
+
+function firstLineOf(text: string): string {
+  const nl = text.indexOf('\n');
+  return nl < 0 ? text : text.slice(0, nl);
+}
+
+function paintLabelText(
+  p: Painter,
+  color: string,
+  props: TextProps,
+  text: string,
+  box: Rect,
+  size: number,
+  wrap: boolean,
+  mode: number,
+  fontPx: number,
+  pxPerLocal: number,
+): void {
+  if (mode === LABEL_TRUNCATED) {
+    let line = firstLineOf(text);
+    const fit = fitChars(fontPx, box.w * pxPerLocal);
+    if (line.length > fit || line.length < text.length) {
+      line = line.slice(0, Math.max(1, Math.min(line.length, fit) - 1)) + '…';
+    }
+    drawTextBox(p, color, props, line, box, size, false);
+    return;
+  }
+  drawTextBox(p, color, props, text, box, size, wrap);
+}
+
+/** Grey placeholder lines standing in for text too small to read. */
+function drawLabelBars(
+  p: Painter,
+  color: string,
+  props: TextProps,
+  text: string,
+  box: Rect,
+  size: number,
+  wrap: boolean,
+  alpha: number,
+): void {
+  if (text.length === 0 || box.w <= 0 || box.h <= 0) return;
+  const lineH = size * LINE_HEIGHT;
+  const barH = size * BAR_HEIGHT_EM;
+  const est = text.length * size * AVG_CHAR_EM;
+  let lines: number;
+  if (wrap) {
+    lines = Math.max(1, Math.ceil(est / box.w));
+  } else {
+    lines = 1;
+    for (let i = text.indexOf('\n'); i >= 0; i = text.indexOf('\n', i + 1)) lines++;
+  }
+  const fitLines = Math.max(1, Math.floor(box.h / lineH));
+  if (lines > fitLines) lines = fitLines;
+  if (lines > 8) lines = 8;
+  const total = lines * lineH;
+  let y = box.y;
+  if (props.valign === 'middle') y = box.y + (box.h - total) / 2;
+  else if (props.valign === 'bottom') y = box.y + box.h - total;
+  p.beginPath();
+  for (let i = 0; i < lines; i++) {
+    let len = wrap ? Math.min(box.w, est - i * box.w) : Math.min(box.w, est / lines);
+    if (!(len > 0)) len = Math.min(box.w, est);
+    const x = props.align === 'left' ? box.x : props.align === 'right' ? box.x + box.w - len : box.x + (box.w - len) / 2;
+    p.rect(x, y + i * lineH + (lineH - barH) / 2, len, barH);
+  }
+  p.setAlpha(alpha);
+  p.fill(color);
+}
+
 /**
  * Draws `props.text` and any semantic-zoom detail into `box`, with cross-fade.
- * `baseAlpha` is the shape opacity. No-op under LABEL_MIN_PX.
+ * `baseAlpha` is the shape opacity.
+ *
+ * The label policy lives in render/semantic.ts, judged on the RENDERED FONT
+ * size: below 2px nothing; 2..7px a grey bar per line; 7..11px one truncated
+ * line when the text does not fit; 11px+ the full wrapped text. The bar hands
+ * over to glyphs through a 7..8.75px cross-fade, and detail tiers blend with
+ * the semantic.ts helpers, so nothing pops as you zoom.
  */
 export function drawLabel(
   p: Painter,
@@ -108,23 +202,58 @@ export function drawLabel(
   baseAlpha: number,
   size = props.fontSize,
   wrap = true,
-  minPx = LABEL_MIN_PX,
+  _minPx = LABEL_MIN_PX,
 ): void {
-  if (ctx.onScreenPx < minPx) return;
-  if ((size * ctx.view.scale) / ctx.view.dpr < 3) return;
+  const pxPerLocal = ctx.view.scale / ctx.view.dpr;
+  const fontPx = size * pxPerLocal;
+  if (!(fontPx >= LABEL_NONE_FONT_PX)) return;
+
+  const sh = shape as Shape;
+  const tb = textBlend(sh, ctx.onScreenPx, labelBlend);
   const color = ctx.resolve(props.color);
-  const d = activeDetail(shape.detail, ctx.onScreenPx);
-  if (!d) {
-    drawTextBox(p, color, props, props.text, box, size, wrap);
+
+  if (fontPx < LABEL_SOLID_FONT_PX) {
+    // Bar (and, near 7px, the bar fading out as glyphs fade in).
+    const g = fontPx <= LABEL_LEGIBLE_FONT_PX ? 0 : smooth((fontPx - LABEL_LEGIBLE_FONT_PX) / (LABEL_SOLID_FONT_PX - LABEL_LEGIBLE_FONT_PX));
+    let barText = baseTextOf(sh);
+    if (tb.to.length > barText.length) barText = tb.to;
+    if (tb.from.length > barText.length) barText = tb.from;
+    if (g < 1) drawLabelBars(p, color, props, barText, box, size, wrap, baseAlpha * (1 - g) * BAR_ALPHA);
+    if (g <= 0) {
+      p.setAlpha(baseAlpha);
+      return;
+    }
+    const mode = labelMode(fontPx, box.w * pxPerLocal, barText.length);
+    if (tb.fromAlpha > 0 && tb.from) {
+      p.setAlpha(baseAlpha * tb.fromAlpha * g);
+      paintLabelText(p, color, props, tb.from, box, size, wrap, mode, fontPx, pxPerLocal);
+    }
+    if (tb.toAlpha > 0 && tb.to) {
+      p.setAlpha(baseAlpha * tb.toAlpha * g);
+      paintLabelText(p, color, props, tb.to, box, size, wrap, mode, fontPx, pxPerLocal);
+    }
+    p.setAlpha(baseAlpha);
     return;
   }
-  if (props.text && d.alpha < 1) {
-    p.setAlpha(baseAlpha * (1 - d.alpha));
-    drawTextBox(p, color, props, props.text, box, size, wrap);
+
+  let chars = tb.to.length;
+  if (tb.from.length > chars) chars = tb.from.length;
+  const mode = labelMode(fontPx, box.w * pxPerLocal, chars);
+  if (tb.fromAlpha > 0 && tb.from) {
+    p.setAlpha(baseAlpha * tb.fromAlpha);
+    paintLabelText(p, color, props, tb.from, box, size, wrap, mode, fontPx, pxPerLocal);
   }
-  p.setAlpha(baseAlpha * d.alpha);
-  drawTextBox(p, color, props, d.tier.text, box, size, wrap);
+  if (tb.toAlpha > 0 && tb.to) {
+    p.setAlpha(baseAlpha * tb.toAlpha);
+    paintLabelText(p, color, props, tb.to, box, size, wrap, mode, fontPx, pxPerLocal);
+  }
   p.setAlpha(baseAlpha);
+}
+
+const BAR_ALPHA = 0.4;
+function smooth(x: number): number {
+  const t = x <= 0 ? 0 : x >= 1 ? 1 : x;
+  return t * t * (3 - 2 * t);
 }
 
 /** World bounds of the local box padded by `pad` on every side, rotated. */

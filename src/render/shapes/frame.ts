@@ -7,8 +7,12 @@
 import type { FrameShape } from '@/core/types';
 import type { Painter } from '@/render/backends/types';
 import type { DrawContext, ShapeUtil } from '@/render/shapes';
-import { basicAnchors, boxResize, esc, num, paddedBounds, svgText, textRunOf } from '@/render/shapes/geo';
+import { basicAnchors, boxResize, drawTextBox, esc, num, paddedBounds, svgText, textRunOf } from '@/render/shapes/geo';
+import { newTextBlend, textBlend } from '@/render/semantic';
 
+const frameBlend = newTextBlend();
+/** Detail-tier summary text size, constant on screen (CSS px). */
+const DETAIL_PX = 16;
 const BORDER = 2;
 const NAME_PX = 13;
 /** Extra world-space reserved above the frame in bounds() for the name label. */
@@ -112,6 +116,35 @@ export const frameUtil: ShapeUtil<FrameShape> = {
         m = p.measureText(run);
       }
       p.drawText(run, 0, -(size * 1.35), ctx.resolve('t:inkMuted'));
+    }
+
+    // Authored detail tiers: a summary that cross-fades in the frame body as
+    // the frame grows on screen (semantic.ts owns the blend, so no popping).
+    if (s.detail && s.detail.length > 0 && ctx.onScreenPx >= 24) {
+      const tb = textBlend(s, ctx.onScreenPx, frameBlend);
+      const pxToLocal = ctx.view.dpr / ctx.view.scale;
+      const size = DETAIL_PX * pxToLocal;
+      const box = { x: size, y: size, w: Math.max(1, s.w - size * 2), h: Math.max(1, s.h - size * 2) };
+      const props = {
+        text: '',
+        font: 'sans' as const,
+        fontSize: size,
+        bold: false,
+        italic: false,
+        align: 'center' as const,
+        valign: 'middle' as const,
+        color: 't:inkMuted' as const,
+      };
+      const color = ctx.resolve('t:inkMuted');
+      // The frame's own name is the base layer; it already shows above the frame.
+      if (tb.fromAlpha > 0 && tb.from && tb.from !== s.name) {
+        p.setAlpha(s.opacity * tb.fromAlpha);
+        drawTextBox(p, color, props, tb.from, box, size, true);
+      }
+      if (tb.toAlpha > 0 && tb.to && tb.to !== s.name) {
+        p.setAlpha(s.opacity * tb.toAlpha);
+        drawTextBox(p, color, props, tb.to, box, size, true);
+      }
     }
     p.restore();
   },

@@ -34,6 +34,7 @@ import type {
   Vec,
 } from '@/core/types';
 import { createCamera, fitTo, scaleOf } from '@/core/camera';
+import { indicesAfter } from '@/core/ids';
 
 // ---------------------------------------------------------------------------
 // Spec and generation
@@ -321,19 +322,6 @@ export function generateShapes(spec: StressSpec): GeneratedStress {
   return { shapes, bounds, counts };
 }
 
-/**
- * Fractional indices strictly above `top`, fixed width, so 20,000 shapes never
- * produce 3,000-character keys. (indexBetween(prev, null) chained n times grows
- * about one character per seven appends.) Sorts correctly and keeps the store's
- * z-order contract: every new index compares greater than the existing top.
- */
-function stressIndices(top: string | null, n: number): string[] {
-  const prefix = top ?? '';
-  const out: string[] = new Array<string>(n);
-  for (let i = 0; i < n; i++) out[i] = prefix + i.toString(36).padStart(6, '0');
-  return out;
-}
-
 // ---------------------------------------------------------------------------
 // Insert and clear
 // ---------------------------------------------------------------------------
@@ -356,7 +344,7 @@ const registry = new WeakMap<Store, Map<string, ShapeId[]>>();
 export function insertStress(store: Store, spec: StressSpec): StressRun {
   const generated = generateShapes(spec);
   const top = store.childrenOf(null).at(-1)?.index ?? null;
-  const indices = stressIndices(top, generated.shapes.length);
+  const indices = indicesAfter(top, generated.shapes.length);
 
   const ids = store.transact(`Stress ${generated.shapes.length} shapes`, (tx) => {
     const created: ShapeId[] = [];

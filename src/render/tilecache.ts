@@ -129,6 +129,25 @@ export interface TileCacheOpts {
   /** Current page in ascending z-order (store.ordered). Called once per doc version. */
   ordered: () => readonly Shape[];
   /**
+   * Optional z-rank source. When given, the cache neither calls `ordered` nor
+   * builds its own rank map (the renderer already owns one; building it twice
+   * per edit costs two 20k-entry maps). Must be fresh for the doc version
+   * passed to drawStatic.
+   */
+  rankOf?: (id: ShapeId) => number;
+  /**
+   * Called after the last shape of a tile has been drawn through `drawShape`,
+   * while the target painter still has the tile's clip / surface. Lets the
+   * renderer flush batched proxy rects before the pass ends.
+   */
+  endBatch?: (p: Painter) => void;
+  /**
+   * Proxy drawing: when a visible tile is missing, tiles of neighbouring zoom
+   * buckets are blitted (scaled) in its place before falling back to direct
+   * drawing. Default true.
+   */
+  standIn?: boolean;
+  /**
    * Draw one shape through `p` using `view` (a tile view, or the real view for
    * fallback). Must be the renderer's own drawShape so tile pixels match.
    */
@@ -170,6 +189,8 @@ export interface TileCacheStats {
   rendered: number;
   /** Visible tiles drawn directly because not ready. */
   fallback: number;
+  /** Visible tiles covered by scaled tiles of a neighbouring zoom bucket. */
+  standIn: number;
   /** Visible tiles that were ready and known to be empty. */
   empty: number;
   /** Tiles still wanted but not ready; caller must schedule another frame if > 0. */
@@ -228,6 +249,9 @@ function defaultNow(): number {
 
 export function createTileCache(opts: TileCacheOpts): TileCache {
   const { surface, index, getShape, ordered, drawShape } = opts;
+  const externalRank = opts.rankOf;
+  const endBatch = opts.endBatch;
+  const useStandIn = opts.standIn ?? true;
   const skip = opts.skip;
   const customBounds = opts.boundsOf;
   const clock = opts.now ?? defaultNow;
@@ -247,6 +271,7 @@ export function createTileCache(opts: TileCacheOpts): TileCache {
     blitted: 0,
     rendered: 0,
     fallback: 0,
+    standIn: 0,
     empty: 0,
     pending: 0,
     frameHitRate: 1,
@@ -301,7 +326,12 @@ export function createTileCache(opts: TileCacheOpts): TileCache {
     visible: { x: 0, y: 0, w: 0, h: 0 },
   };
 
-  const byRank = (a: Shape, b: Shape): number => (rank.get(a.id) ?? 0x7fffffff) - (rank.get(b.id) ?? 0x7fffffff);
+  const rankOf = externalRank ?? ((id: ShapeId): number => rank.get(id) ?? 0x7fffffff);
+  // Keyed numeric sort scratch: key = rank * 2^20 + candidate slot. A native
+  // Float64Array sort beats a comparator doing two Map lookups per compare.
+  const SLOT_BITS = 1048576;
+  let keyBuf = new Float64Array(256);
+  const sorted: Shape[] = [];
 
   // -- tile map ------------------------------------------------------------
 
@@ -323,6 +353,8 @@ export function createTileCache(opts: TileCacheOpts): TileCache {
     tail.prev = t;
     tileCount++;
     pixelCount += t.pixels;
+    stats.tiles = tileCount;
+    stats.pixels = pixelCount;
   }
 
   function removeTile(t: Tile): void {
@@ -340,6 +372,8 @@ export function createTileCache(opts: TileCacheOpts): TileCache {
     t.prev = t.next = null;
     tileCount--;
     pixelCount -= t.pixels;
+    stats.tiles = tileCount;
+    stats.pixels = pixelCount;
     if (t.bitmap) {
       t.bitmap.close();
       t.bitmap = null;
@@ -408,6 +442,7 @@ export function createTileCache(opts: TileCacheOpts): TileCache {
   }
 
   function ensureRank(): void {
+    if (externalRank) return;
     if (rankVersion === syncedVersion && rankPage === syncedPage) return;
     rank.clear();
     const list = ordered();
@@ -439,7 +474,19 @@ export function createTileCache(opts: TileCacheOpts): TileCache {
       if (b.x > x1 || b.x + b.w < x || b.y > y1 || b.y + b.h < y) continue;
       cand.push(s);
     }
-    if (cand.length > 1) cand.sort(byRank);
+    const n = cand.length;
+    if (n > 1 && n < SLOT_BITS) {
+      if (keyBuf.length < n) keyBuf = new Float64Array(Math.max(n, keyBuf.length * 2));
+      for (let i = 0; i < n; i++) keyBuf[i] = rankOf((cand[i] as Shape).id) * SLOT_BITS + i;
+      const view = keyBuf.subarray(0, n);
+      view.sort();
+      sorted.length = 0;
+      for (let i = 0; i < n; i++) {
+        const k = view[i] as number;
+        sorted.push(cand[k - Math.floor(k / SLOT_BITS) * SLOT_BITS] as Shape);
+      }
+      for (let i = 0; i < n; i++) cand[i] = sorted[i] as Shape;
+    }
   }
 
   // -- rendering -----------------------------------------------------------
@@ -472,6 +519,7 @@ export function createTileCache(opts: TileCacheOpts): TileCache {
       vis.w = tw + 2 * m;
       vis.h = tw + 2 * m;
       for (let i = 0; i < cand.length; i++) drawShape(off.painter, cand[i] as Shape, tileView, now);
+      if (endBatch) endBatch(off.painter);
       t.bitmap = off.commit();
       t.pixels = TS * TS;
     }
@@ -498,7 +546,69 @@ export function createTileCache(opts: TileCacheOpts): TileCache {
     p.rect(dst.x, dst.y, dst.w, dst.h);
     p.clip();
     for (let i = 0; i < cand.length; i++) drawShape(p, cand[i] as Shape, view, now);
+    if (endBatch) endBatch(p);
     p.restore();
+  }
+
+  /**
+   * Cover the missing tile (tx,ty,bucket) with scaled tiles of a neighbouring
+   * bucket, clipped to `dst`. Needs every overlapping tile of ONE neighbour
+   * bucket to exist (empty tiles count), else returns false and nothing is
+   * drawn. Blurry for a few frames beats a direct redraw of the whole tile.
+   */
+  const NEIGHBOURS = [1, -1, 2, -2];
+  function drawStandIn(p: Painter, view: ViewState, bucket: number, tx: number, ty: number, tw: number): boolean {
+    const wx0 = tx * tw;
+    const wy0 = ty * tw;
+    for (let k = 0; k < NEIGHBOURS.length; k++) {
+      const nb = bucket + (NEIGHBOURS[k] as number);
+      if (!buckets.has(nb)) continue;
+      const nts = bucketScale(nb);
+      const ntw = TS / nts;
+      const ix0 = tileIndexOf(wx0, ntw);
+      const iy0 = tileIndexOf(wy0, ntw);
+      const ix1 = tileIndexOf(wx0 + tw, ntw);
+      const iy1 = tileIndexOf(wy0 + tw, ntw);
+      if ((ix1 - ix0 + 1) * (iy1 - iy0 + 1) > 16) continue;
+      let ok = true;
+      let any = false;
+      for (let iy = iy0; iy <= iy1 && ok; iy++) {
+        for (let ix = ix0; ix <= ix1; ix++) {
+          const t = getTile(nb, ix, iy);
+          if (!t) {
+            ok = false;
+            break;
+          }
+          if (t.bitmap) any = true;
+        }
+      }
+      if (!ok) continue;
+      if (any) {
+        p.save();
+        p.setTransform(0, 0, 0, 1);
+        p.beginPath();
+        p.rect(dst.x, dst.y, dst.w, dst.h);
+        p.clip();
+        const sd: Rect = { x: 0, y: 0, w: 0, h: 0 };
+        for (let iy = iy0; iy <= iy1; iy++) {
+          for (let ix = ix0; ix <= ix1; ix++) {
+            const t = getTile(nb, ix, iy) as Tile;
+            if (!t.bitmap) continue;
+            touch(t);
+            const x0 = Math.round((ix * ntw - view.originX) * view.scale);
+            const y0 = Math.round((iy * ntw - view.originY) * view.scale);
+            sd.x = x0;
+            sd.y = y0;
+            sd.w = Math.round(((ix + 1) * ntw - view.originX) * view.scale) - x0;
+            sd.h = Math.round(((iy + 1) * ntw - view.originY) * view.scale) - y0;
+            surface.blit('static', t.bitmap, sd);
+          }
+        }
+        p.restore();
+      }
+      return true;
+    }
+    return false;
   }
 
   function sync(docVersion: number, pageId: string, dpr: number): void {
@@ -512,7 +622,7 @@ export function createTileCache(opts: TileCacheOpts): TileCache {
 
   function drawStatic(p: Painter, view: ViewState, docVersion: number, pageId: string, now: number): boolean {
     frame++;
-    stats.blitted = stats.rendered = stats.fallback = stats.empty = stats.pending = 0;
+    stats.blitted = stats.rendered = stats.fallback = stats.standIn = stats.empty = stats.pending = 0;
     stats.frameHitRate = 1;
     if (!supported) return false;
 
@@ -618,6 +728,9 @@ export function createTileCache(opts: TileCacheOpts): TileCache {
           } else {
             stats.empty++;
           }
+        } else if (supported && useStandIn && drawStandIn(p, view, bucket, tx, ty, tw)) {
+          stats.standIn++;
+          stats.pending++;
         } else {
           drawFallback(p, view, wx0, wy0, tw, now);
           stats.fallback++;

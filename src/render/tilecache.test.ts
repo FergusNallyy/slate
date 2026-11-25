@@ -439,7 +439,7 @@ describe('invalidation', () => {
     rig.cache.drawStatic(rig.mainPainter, viewAt(0, 0), 1, 'q', 0);
     expect(rig.cache.stats.frameHitRate).toBe(0);
     rig.cache.invalidateAll();
-    expect(rig.cache.stats.tiles).toBe(9);
+    expect(rig.cache.stats.tiles).toBe(0); // live: invalidation updates the count immediately
     for (const b of rig.bitmaps.slice(0, 1)) expect(b.close).toHaveBeenCalled();
   });
 

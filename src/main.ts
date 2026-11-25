@@ -109,7 +109,18 @@ function boot(): void {
   });
 
   const toast = createToast(app);
-  const editor = createEditor({ store, history, renderer, theme, host, onToast: toast.show });
+  const editor = createEditor({
+    store,
+    history,
+    renderer,
+    theme,
+    host,
+    onToast: toast.show,
+    // In the desktop app, web links go to the system browser.
+    ...(isTauri()
+      ? { openExternal: async (href: string) => (await import('@tauri-apps/plugin-opener')).openUrl(href) }
+      : {}),
+  });
 
   // -- tools -------------------------------------------------------------------
   const tools = createToolManager(editor);
@@ -239,7 +250,10 @@ function boot(): void {
   mountCommandPalette(editor, { parent: app, shortcutTarget: window });
 
   if (import.meta.env.DEV) {
+    // F9 toggles the perf HUD; window.slateDev has stress()/bench() for the
+    // 20k-shape benchmark. Neither ships in a release build.
     void import('@/dev/perf-hud').then(({ mountPerfHud }) => mountPerfHud(app, editor, { toggleKey: 'F9' }));
+    void import('@/dev/bench-entry').then(({ installDevGlobals }) => installDevGlobals({ store, renderer, editor }));
   }
 
   store.setCamera(createCamera(0, 0, 1));

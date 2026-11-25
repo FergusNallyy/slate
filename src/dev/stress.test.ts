@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { createEmptyDoc, createStore, type Store } from '@/core/store';
 import type { Camera, Shape, ShapeId } from '@/core/types';
 import { scaleOf } from '@/core/camera';
+import { isValidIndex } from '@/core/ids';
 import type { Editor } from '@/editor';
 import {
   allocateMix,
@@ -189,7 +190,8 @@ describe('insertStress', () => {
     const store = freshStore();
     insertStress(store, { count: 2000 });
     const longest = store.ordered().reduce((m, s) => Math.max(m, s.index.length), 0);
-    expect(longest).toBeLessThanOrEqual(6);
+    expect(longest).toBeLessThanOrEqual(8);
+    expect(store.ordered().every((s) => isValidIndex(s.index))).toBe(true);
   });
 
   it('lands far-from-origin shapes where the spatial index can find them', () => {

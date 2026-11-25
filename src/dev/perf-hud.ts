@@ -19,8 +19,9 @@
  *     reads steadily. The sparkline is raw per-frame intervals, so a single
  *     slow frame still shows as a spike.
  *   - "render" is renderer.stats.frameMs, the cost of the last draw.
- *   - Tile hit rate reads renderer.stats.tilesBlitted/tilesDrawn, which are
- *     always 0 until the tile cache lands. Shown as "n/a" then, not as 0%.
+ *   - The tiles line reads renderer.stats (mode, tilesBlitted/tilesDrawn,
+ *     tilesCached, tilesPending, tileHitRate): "off" with the cache disabled,
+ *     "direct" when too few shapes are in view to tile.
  *   - JS heap reads performance.memory, which exists only in Chromium. Elsewhere
  *     the field says so rather than going blank.
  *
@@ -231,13 +232,18 @@ export function mountPerfHud(host: HTMLElement, editor: Editor, opts: PerfHudOpt
     el.render.textContent = `${stats.frameMs.toFixed(2)} ms draw`;
 
     const tiles = stats.tilesBlitted + stats.tilesDrawn;
-    if (tiles > 0) {
-      const pct = Math.round((stats.tilesBlitted / tiles) * 100);
-      el.tiles.textContent = `${pct}% hit (${stats.tilesBlitted}/${tiles})`;
-      el.tiles.removeAttribute('title');
+    if (!stats.tilesEnabled) {
+      el.tiles.textContent = 'off';
+      el.tiles.title = 'Tile cache disabled (renderer.setTilesEnabled).';
+    } else if (stats.mode === 'direct') {
+      el.tiles.textContent = `direct (${stats.visible.toLocaleString('en-US')} in view)`;
+      el.tiles.title = 'Few shapes in view: drawn directly, which is cheaper and crisper than tiles.';
     } else {
-      el.tiles.textContent = 'n/a';
-      el.tiles.title = 'Tile cache not active yet: no tiles blitted or drawn.';
+      const pct = tiles > 0 ? Math.round((stats.tilesBlitted / tiles) * 100) : 100;
+      const pending = stats.tilesPending > 0 ? ` · ${stats.tilesPending} pending` : '';
+      el.tiles.textContent = `${pct}% ready (${stats.tilesBlitted}/${tiles}) · ${stats.tilesCached} cached · ${Math.round(stats.tileHitRate * 100)}% hit${pending}`;
+      el.tiles.title =
+        'This frame: tiles blitted from cache / visible tiles. Not-ready tiles are drawn directly or stood in by a scaled neighbour zoom level.';
     }
 
     const mem = (performance as unknown as { memory?: Memory }).memory;
