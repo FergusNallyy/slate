@@ -23,6 +23,7 @@ import { worldToScreen } from '@/core/camera';
 import { TIDY_MENU, runTidy, type TidyMenuItem } from '@/layout/live-tidy';
 import { deleteShapes, translatePatch } from '@/tools/select';
 import { exportJson, exportPng, exportSvg, sanitiseFileName, type ExportScope } from '@/io/export';
+import { getCommandHost } from './commands';
 import './chrome.css';
 
 // ---------------------------------------------------------------------------
@@ -49,6 +50,8 @@ export const CHROME_ICONS = {
   undo: 'M9 14L4 9l5-5 M4 9h10a6 6 0 010 12h-3',
   redo: 'M15 14l5-5-5-5 M20 9H10a6 6 0 000 12h3',
   back: 'M15 5l-7 7 7 7',
+  /** A location pin: "where's my stuff". */
+  findWork: 'M12 21s-6-5.4-6-11a6 6 0 0112 0c0 5.6-6 11-6 11z M12 7.5a2.5 2.5 0 100 5 2.5 2.5 0 000-5z',
   forward: 'M9 5l7 7-7 7',
   chevronDown: 'M6 9l6 6 6-6',
   chevronRight: 'M9 6l6 6-6 6',
@@ -690,8 +693,14 @@ function depthIn(s: Shape, set: ReadonlySet<ShapeId>, get: (id: ShapeId) => Shap
   return d;
 }
 
-/** Trigger a browser download. Hosts without anchors-download override `exportAs`. */
-export function downloadBlob(blob: Blob, filename: string): void {
+/**
+ * Save an exported file. Goes through the host's `saveFile` when one is
+ * registered (the desktop app shows a native Save dialog), so menu exports
+ * and command-palette exports behave the same; otherwise a browser download.
+ */
+export function downloadBlob(blob: Blob, filename: string): void | Promise<void> {
+  const hostSave = getCommandHost().saveFile;
+  if (hostSave) return hostSave(blob, filename);
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
@@ -862,7 +871,7 @@ export function createEditActions(editor: Editor, overrides: Partial<EditActions
       const name = sanitiseFileName(doc.title);
       try {
         if (format === 'json') {
-          downloadBlob(exportJson(doc), `${name}.slate.json`);
+          await downloadBlob(exportJson(doc), `${name}.slate.json`);
           return;
         }
         const common = {
@@ -875,10 +884,10 @@ export function createEditActions(editor: Editor, overrides: Partial<EditActions
         };
         if (format === 'png') {
           const r = await exportPng({ ...common, scale: 2 });
-          downloadBlob(r.blob, `${name}.png`);
+          await downloadBlob(r.blob, `${name}.png`);
         } else {
           const r = await exportSvg(common);
-          downloadBlob(r.blob, `${name}.svg`);
+          await downloadBlob(r.blob, `${name}.svg`);
         }
       } catch (err) {
         editor.toast(`Export failed: ${(err as Error)?.message ?? String(err)}`);

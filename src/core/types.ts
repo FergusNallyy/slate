@@ -377,7 +377,8 @@ export interface AssetRef {
   bytes: number;
 }
 
-export const DOC_VERSION = 1;
+/** 2: length-prefixed fractional indices (see core/ids.ts, io/format.ts migration). */
+export const DOC_VERSION = 2;
 
 export interface Doc {
   version: number;

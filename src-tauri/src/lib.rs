@@ -65,7 +65,44 @@ fn ensure_inside_library(app: &tauri::AppHandle, target: &Path) -> Result<(), St
 fn atomic_write(app: tauri::AppHandle, path: String, contents: String) -> Result<u64, String> {
     let target = PathBuf::from(&path);
     ensure_inside_library(&app, &target)?;
+    write_atomically(&target, contents.as_bytes())
+}
 
+/// Save an export (PNG / SVG / JSON) wherever the user chooses.
+///
+/// The webview may only write inside the board library, and that stays true:
+/// the destination here is never supplied by the frontend. It comes from a
+/// native Save dialog the user answered, so the frontend can hand over bytes
+/// and a suggested name but cannot pick where they land. Returns the saved
+/// path, or None if the dialog was cancelled.
+#[tauri::command]
+async fn save_export(app: tauri::AppHandle, file_name: String, bytes: Vec<u8>) -> Result<Option<String>, String> {
+    use tauri_plugin_dialog::DialogExt;
+
+    // Only a bare name is accepted as the suggestion; any path part is dropped.
+    let suggested = Path::new(&file_name)
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "export".to_string());
+    let ext = Path::new(&suggested)
+        .extension()
+        .map(|e| e.to_string_lossy().to_lowercase())
+        .unwrap_or_default();
+
+    let mut dialog = app.dialog().file().set_file_name(&suggested);
+    if !ext.is_empty() {
+        dialog = dialog.add_filter(ext.to_uppercase(), &[ext.as_str()]);
+    }
+    // An async command runs off the main thread, where blocking is allowed.
+    let Some(picked) = dialog.blocking_save_file() else {
+        return Ok(None);
+    };
+    let target = picked.into_path().map_err(|e| format!("unusable path: {e}"))?;
+    write_atomically(&target, &bytes)?;
+    Ok(Some(target.to_string_lossy().into_owned()))
+}
+
+fn write_atomically(target: &Path, bytes: &[u8]) -> Result<u64, String> {
     let dir = target.parent().ok_or_else(|| "path has no parent".to_string())?;
     let file_name = target
         .file_name()
@@ -76,7 +113,7 @@ fn atomic_write(app: tauri::AppHandle, path: String, contents: String) -> Result
 
     {
         let mut f = fs::File::create(&tmp).map_err(|e| format!("could not create temp file: {e}"))?;
-        f.write_all(contents.as_bytes())
+        f.write_all(bytes)
             .map_err(|e| format!("could not write temp file: {e}"))?;
         f.flush().map_err(|e| format!("could not flush: {e}"))?;
         f.sync_all().map_err(|e| format!("could not fsync: {e}"))?;
@@ -94,7 +131,7 @@ fn atomic_write(app: tauri::AppHandle, path: String, contents: String) -> Result
         format!("could not move temp file into place: {e} (your data is still in {})", tmp.display())
     })?;
 
-    let len = fs::metadata(&target).map(|m| m.len()).unwrap_or(0);
+    let len = fs::metadata(target).map(|m| m.len()).unwrap_or(0);
     Ok(len)
 }
 
@@ -136,6 +173,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             library_dir,
             atomic_write,
+            save_export,
             file_revision,
             reveal_in_explorer
         ])

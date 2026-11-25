@@ -1374,6 +1374,9 @@ export function mountA11y(editor: Editor, opts: A11yOptions = {}): A11yHandle {
   function onKeyDown(e: KeyboardEvent): void {
     // Only when the canvas itself has focus: text editors, panels and menus own their keys.
     if (e.target !== host || e.defaultPrevented || e.altKey || e.metaKey) return;
+    // Mid-drag, Escape belongs to the tool (cancel the drag), not to
+    // selection navigation.
+    if ((editor.tools as { gesturing?: boolean } | undefined)?.gesturing) return;
     let handled = false;
     const k = e.key;
     if (k === 'Tab' && !e.ctrlKey) {

@@ -65,6 +65,8 @@ export interface ToolManager {
 
   /** Last known pointer, in both spaces. Null before the first move. */
   readonly pointer: Pointer | null;
+  /** True between pointer-down and pointer-up/cancel of a tool gesture. */
+  readonly gesturing: boolean;
   /** Screen CSS px -> world, via the live camera. */
   toWorld(screen: Vec): Vec;
 
@@ -305,6 +307,20 @@ export function createToolManager(editor: Editor): ToolManager {
   function onKeyDown(e: KeyboardEvent): void {
     if (isEditableTarget(e.target)) return;
     if (e.key === 'Escape') {
+      // Claim Escape only when it actually cancelled something, so a stroke
+      // in progress is abandoned without ALSO diving out of a frame or
+      // closing whatever the command keymap would close.
+      if (gesturing) {
+        cancelGesture();
+        e.preventDefault();
+        return;
+      }
+      if (getTool().onKeyDown?.(editor, e)) {
+        e.preventDefault();
+        return;
+      }
+      // Tools that only implement onCancel (a half-placed click-click
+      // arrow, say) still hear about it, as before.
       cancelGesture();
       return;
     }
@@ -347,6 +363,9 @@ export function createToolManager(editor: Editor): ToolManager {
     fallback,
     get pointer() {
       return lastPointer;
+    },
+    get gesturing() {
+      return gesturing;
     },
     register(tool) {
       tools.set(tool.id, tool);

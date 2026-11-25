@@ -1,0 +1,143 @@
+/* Link dialog and the "pick a target" banner. See link-dialog.ts. */
+
+.sl-link-dialog {
+  position: fixed;
+  top: 72px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 40;
+  width: 300px;
+  max-width: calc(100vw - 32px);
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius);
+  background: var(--ui-panel);
+  color: var(--ui-text);
+  box-shadow: var(--ui-shadow);
+  font: 13px/1.4 var(--ui-font);
+}
+.sl-link-dialog[hidden],
+.sl-link-banner[hidden] {
+  display: none;
+}
+
+.sl-link-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.sl-link-title {
+  font-weight: 600;
+}
+.sl-link-x {
+  width: 26px;
+  height: 26px;
+  border: 0;
+  border-radius: var(--ui-radius-sm);
+  background: transparent;
+  color: var(--ui-text-muted);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+.sl-link-x:hover {
+  background: var(--ui-panel-alt);
+  color: var(--ui-text);
+}
+
+.sl-link-current {
+  margin: 0;
+  color: var(--ui-text-muted);
+  overflow-wrap: anywhere;
+}
+
+.sl-link-pick,
+.sl-link-go,
+.sl-link-remove {
+  padding: 8px 10px;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-panel-alt);
+  color: var(--ui-text);
+  font: inherit;
+  cursor: pointer;
+}
+.sl-link-pick {
+  border-color: var(--ui-accent);
+  background: var(--ui-accent);
+  color: var(--ui-accent-text);
+  font-weight: 600;
+}
+.sl-link-pick:hover {
+  filter: brightness(1.08);
+}
+.sl-link-go:hover,
+.sl-link-remove:hover {
+  border-color: var(--ui-border-strong);
+}
+.sl-link-remove {
+  color: var(--ui-danger);
+}
+
+.sl-link-or {
+  color: var(--ui-text-muted);
+  font-size: 12px;
+  text-align: center;
+}
+
+.sl-link-form {
+  display: flex;
+  gap: 6px;
+}
+.sl-link-url {
+  flex: 1;
+  min-width: 0;
+  padding: 7px 9px;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-bg);
+  color: var(--ui-text);
+  font: inherit;
+}
+.sl-link-url:focus-visible,
+.sl-link-dialog button:focus-visible,
+.sl-link-banner button:focus-visible {
+  outline: 2px solid var(--ui-accent);
+  outline-offset: 1px;
+}
+
+.sl-link-banner {
+  position: fixed;
+  top: 64px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: calc(100vw - 32px);
+  padding: 8px 8px 8px 14px;
+  border: 1px solid var(--ui-accent);
+  border-radius: var(--ui-radius);
+  background: var(--ui-panel);
+  color: var(--ui-text);
+  box-shadow: var(--ui-shadow);
+  font: 13px/1.4 var(--ui-font);
+}
+.sl-link-banner button {
+  flex: none;
+  padding: 5px 10px;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-panel-alt);
+  color: var(--ui-text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.canvas-host.is-link-picking {
+  cursor: alias !important;
+}

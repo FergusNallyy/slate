@@ -256,7 +256,18 @@ export function mountTopbar(parent: HTMLElement, editor: Editor, opts: TopbarOpt
     s.setAttribute('aria-orientation', 'vertical');
     return s;
   };
-  centre.append(undoBtn, redoBtn, sep(), backBtn, fwdBtn);
+  // "Find my work" is the get-me-un-lost button, so it is always one click
+  // away rather than tucked in the zoom menu.
+  const findBtn = document.createElement('button');
+  findBtn.type = 'button';
+  findBtn.className = 'sl-bar-btn sl-bar-text sl-find-work';
+  findBtn.title = 'Find my work — fly to the nearest shapes (Home). Shift-click for the next cluster.';
+  findBtn.setAttribute('aria-label', 'Find my work');
+  findBtn.append(svgIcon(CHROME_ICONS.findWork), document.createTextNode('Find my work'));
+  findBtn.addEventListener('click', (e) => {
+    if (!editor.findNearestWork({ skipVisible: e.shiftKey })) editor.toast('Nothing on this page yet');
+  });
+  centre.append(undoBtn, redoBtn, sep(), backBtn, fwdBtn, findBtn);
 
   const crumbs = document.createElement('nav');
   crumbs.className = 'sl-crumbs';
@@ -271,7 +282,7 @@ export function mountTopbar(parent: HTMLElement, editor: Editor, opts: TopbarOpt
 
   const tidyBtn = document.createElement('button');
   tidyBtn.type = 'button';
-  tidyBtn.className = 'sl-bar-btn sl-bar-text';
+  tidyBtn.className = 'sl-bar-btn sl-bar-text sl-tidy';
   tidyBtn.title = 'Tidy up the selection';
   tidyBtn.append(document.createTextNode('Tidy'), svgIcon(CHROME_ICONS.chevronDown, 'sl-icon sl-bar-caret'));
   const tidyMenu = createMenu({ label: 'Tidy', entries: tidyEntries(editor, true), ...menuHost, onClose: collapse(tidyBtn) });

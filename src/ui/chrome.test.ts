@@ -671,7 +671,7 @@ describe('topbar', () => {
 
   it('the tidy menu is driven by TIDY_MENU and disables items the selection is too small for', () => {
     const { handle, parent } = mount(2);
-    parent.querySelector<HTMLElement>('.sl-bar-text')!.click(); // Tidy
+    parent.querySelector<HTMLElement>('.sl-tidy')!.click();
     expect(handle.tidyMenu.isOpen).toBe(true);
     const items = handle.tidyMenu.itemEls();
     expect(items).toHaveLength(TIDY_MENU.length);
@@ -685,7 +685,7 @@ describe('topbar', () => {
 
   it('tidy items are all disabled with an empty selection', () => {
     const { handle, parent } = mount(0);
-    parent.querySelector<HTMLElement>('.sl-bar-text')!.click();
+    parent.querySelector<HTMLElement>('.sl-tidy')!.click();
     expect(handle.tidyMenu.itemEls().every((i) => i.getAttribute('aria-disabled') === 'true')).toBe(true);
   });
 

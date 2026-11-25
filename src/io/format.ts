@@ -32,10 +32,16 @@ import {
   type Shape,
   type ShapeId,
 } from '@/core/types';
-import { createBoardId, createPageId, indexBetween } from '@/core/ids';
+import { createBoardId, createPageId, generateNIndicesBetween, indexBetween, isValidIndex } from '@/core/ids';
 
-/** Bumped only when a migration is added. Keep in step with DOC_VERSION. */
-export const CURRENT_VERSION = DOC_VERSION;
+/**
+ * Bumped only when a migration is added. Keep in step with DOC_VERSION.
+ *
+ * v2 = length-prefixed fractional indices (core/ids.ts). The Math.max keeps
+ * this correct even if core/types.ts DOC_VERSION lags behind; DOC_VERSION
+ * should be bumped to 2 there too.
+ */
+export const CURRENT_VERSION = Math.max(DOC_VERSION, 2);
 
 export interface ParseReport {
   doc: Doc;
@@ -217,6 +223,7 @@ function repairPage(v: unknown, i: number, repairs: string[]): Page {
     }
   }
   breakParentCycles(shapes, repairs);
+  repairIndices(shapes, repairs);
 
   return {
     id: str(o.id, createPageId()),
@@ -225,6 +232,55 @@ function repairPage(v: unknown, i: number, repairs: string[]): Page {
     camera: repairCamera(o.camera),
     background: repairBackground(o.background),
   };
+}
+
+/** Sort key for a raw index: a missing/non-string index behaves like the old default. */
+const rawKey = (v: unknown): string => (typeof v === 'string' ? v : 'a1');
+
+const cmpKeyThenId = (a: { key: string; id: string }, b: { key: string; id: string }): number =>
+  a.key < b.key ? -1 : a.key > b.key ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+
+/**
+ * Give every sibling group fresh, evenly spaced v2 keys that preserve the
+ * group's CURRENT order exactly (plain string comparison of the old key, ties
+ * broken by id). A group is only touched when `force` is set (migration) or it
+ * is unsound: some key is not a valid v2 key, or two siblings share a key.
+ * Sound groups are left byte-for-byte alone, which makes this idempotent.
+ *
+ * Returns id -> new index for the shapes that changed.
+ */
+function assignOrder(
+  entries: { id: string; parent: string | null; index: unknown }[],
+  force: boolean
+): Map<string, string> {
+  const groups = new Map<string | null, { id: string; key: string }[]>();
+  for (const e of entries) {
+    let g = groups.get(e.parent);
+    if (!g) groups.set(e.parent, (g = []));
+    g.push({ id: e.id, key: rawKey(e.index) });
+  }
+  const out = new Map<string, string>();
+  for (const g of groups.values()) {
+    g.sort(cmpKeyThenId);
+    let need = force;
+    for (let i = 0; !need && i < g.length; i += 1) {
+      const cur = g[i] as { key: string };
+      if (!isValidIndex(cur.key) || (i > 0 && (g[i - 1] as { key: string }).key === cur.key)) need = true;
+    }
+    if (!need) continue;
+    const fresh = generateNIndicesBetween(null, null, g.length);
+    for (let i = 0; i < g.length; i += 1) out.set((g[i] as { id: string }).id, fresh[i] as string);
+  }
+  return out;
+}
+
+/** Repair invalid or duplicate z-order keys in a freshly validated page. */
+function repairIndices(shapes: Record<ShapeId, Shape>, repairs: string[]): void {
+  const list = Object.values(shapes).map((s) => ({ id: s.id as string, parent: s.parent as string | null, index: s.index }));
+  const fixes = assignOrder(list, false);
+  if (fixes.size === 0) return;
+  for (const [id, index] of fixes) (shapes[id] as Shape).index = index;
+  repairs.push(`re-numbered the stacking order of ${fixes.size} shapes (invalid or duplicate order keys)`);
 }
 
 /** A parent cycle would hang any ancestor walk; re-root the shapes involved. */
@@ -317,9 +373,36 @@ type RawDoc = Record<string, unknown>;
  * it did when it was written.
  */
 const MIGRATIONS: { from: number; apply: (doc: RawDoc, repairs: string[]) => RawDoc }[] = [
-  // v1 is the current format, so there is nothing here yet. The machinery is
-  // present and tested so that the first real migration is a small change
-  // rather than an architectural one.
+  {
+    // v1 -> v2: z-order keys move from the old midpoint scheme (linear growth
+    // when appending) to length-prefixed fractional indices. Every sibling
+    // group is re-keyed preserving its exact order. Works on untrusted raw
+    // JSON, so it only touches well-formed shape objects and returns copies.
+    from: 1,
+    apply: (doc) => {
+      if (!Array.isArray(doc.pages)) return doc;
+      const pages = doc.pages.map((page: unknown) => {
+        if (!isObj(page) || !isObj(page.shapes)) return page;
+        const raw = page.shapes;
+        const entries: { id: string; parent: string | null; index: unknown }[] = [];
+        for (const [key, v] of Object.entries(raw)) {
+          if (!isObj(v)) continue;
+          // A parent that is not on this page is re-rooted by repairPage, so
+          // group such shapes with the root now and their keys stay unique.
+          const p = typeof v.parent === 'string' && isObj(raw[v.parent]) ? v.parent : null;
+          entries.push({ id: key, parent: p, index: v.index });
+        }
+        const fresh = assignOrder(entries, true);
+        const shapes: Record<string, unknown> = {};
+        for (const [key, v] of Object.entries(raw)) {
+          const index = fresh.get(key);
+          shapes[key] = index !== undefined && isObj(v) ? { ...v, index } : v;
+        }
+        return { ...page, shapes };
+      });
+      return { ...doc, pages };
+    },
+  },
 ];
 
 function migrate(raw: RawDoc, fromVersion: number, repairs: string[]): RawDoc {

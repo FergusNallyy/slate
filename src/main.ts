@@ -2,26 +2,37 @@
  * Bootstrap. Owned by the director — the integration point where each wave's
  * modules get wired together.
  *
- * Wave 2 target: a real whiteboard. Draw shapes and ink, select and transform
- * them, type text, place notes, erase — on an infinite canvas that stays exact
- * a billion units out, with Find-my-work / links / back-forward to navigate it.
+ * Everything the app shows is mounted here: the canvas and tools, the chrome
+ * (tool rail, top bar, context menus, command palette, panels), presentation
+ * and accessibility, and the board session (gallery, autosave, recovery).
  *
- * The toolbar here is temporary scaffolding: Wave 5's `chrome` agent owns the
- * real ui/toolbar.ts. It lives in this file so it cannot collide with that.
+ * Key routing, in order:
+ *   1. Text inputs, the styles panel, dialogs: own their keys.
+ *   2. The tool manager (window listener, registered first): the active tool
+ *      gets first refusal, and Escape cancels a gesture in progress.
+ *   3. The command keymap (window listener, registered after): every other
+ *      shortcut, from the single registry the palette and cheat sheet show.
+ * A key a tool claims is preventDefault-ed, and the keymap skips those, so
+ * nothing ever fires twice.
  */
 
 import '@/styles/tokens.css';
 import '@/styles/app.css';
+// a11y.ts deliberately does not import its own styles (they must load after
+// app.css); without this its screen-reader text is printed on screen.
+import '@/ui/a11y.css';
+
+import { invoke } from '@tauri-apps/api/core';
 
 import { createStore, createEmptyDoc } from '@/core/store';
 import { createHistory } from '@/core/history';
 import { createTheme } from '@/ui/theme';
 import { createCanvas2DBackend } from '@/render/backends/canvas2d';
-import { createRenderer, type Renderer } from '@/render/renderer';
+import { createRenderer } from '@/render/renderer';
 import { createEditor } from '@/editor-impl';
 import { createToolManager } from '@/tools/ToolManager';
 import { registerAllShapeUtils } from '@/render/shapes/register';
-import { createCamera, scaleOf } from '@/core/camera';
+import { createCamera } from '@/core/camera';
 
 import { createSelectTool } from '@/tools/select';
 import { createHandTool } from '@/tools/hand';
@@ -36,51 +47,33 @@ import { createEyedropperTool } from '@/tools/eyedropper';
 import { createMeasureTool } from '@/tools/measure';
 import { createImageTool, attachImageInput } from '@/tools/image';
 import { createArrowTool, installArrowSync } from '@/tools/arrow';
+
 import { mountStylesPanel } from '@/ui/styles-panel';
 import { mountToolbar } from '@/ui/toolbar';
-import { getAssetStore } from '@/io/assets';
-import { installLiveTidy, runTidy, TIDY_MENU } from '@/layout/live-tidy';
+import { mountTopbar } from '@/ui/topbar';
+import { mountContextMenu, type EditActions } from '@/ui/context-menu';
+import { registerCommand, setCommandHost } from '@/ui/commands';
+import { mountCommandPalette } from '@/ui/command-palette';
+import { mountMinimap, type MinimapHandle } from '@/ui/minimap';
+import { mountPages } from '@/ui/pages';
+import { mountLayers, type LayersHandle } from '@/ui/layers';
+import { mountPresentation } from '@/ui/presentation';
+import { mountA11y, type A11yHandle } from '@/ui/a11y';
+import { mountLinkDialog } from '@/ui/link-dialog';
+import { mountLibrary } from '@/ui/library';
+
+import { getAssetStore, createAssetStore, setAssetStore } from '@/io/assets';
+import { installLiveTidy } from '@/layout/live-tidy';
 import { installLayoutSettleGuards } from '@/layout/animate';
 import { createTauriBoardFs, createTauriAssetSink, isTauri } from '@/io/fs-tauri';
 import { createBrowserBoardFs } from '@/io/fs-browser';
-import { createAssetStore, setAssetStore } from '@/io/assets';
 import { createAutosave, checkRecovery, describeRecovery, type Autosave, type SaveState } from '@/io/autosave';
 import { queueThumbnail } from '@/io/thumbs';
-import { mountLibrary } from '@/ui/library';
-import type { BoardFs } from '@/io/fs';
-import type { BoardId } from '@/core/types';
 import { setImageProvider } from '@/render/shapes/image';
 
+import type { BoardFs } from '@/io/fs';
+import type { BoardId, ToolId } from '@/core/types';
 import type { Editor } from '@/editor';
-import type { BackgroundStyle, GeoKind, ToolId } from '@/core/types';
-
-const BG_CYCLE: BackgroundStyle['kind'][] = ['dots', 'grid', 'lines', 'iso', 'none'];
-
-interface ToolKey {
-  id: ToolId;
-  key: string;
-  geo?: GeoKind;
-}
-
-/** Single-key tool shortcuts. The rail (ui/toolbar.ts) shows the same keys. */
-const TOOL_KEYS: ToolKey[] = [
-  { id: 'select', key: 'v' },
-  { id: 'hand', key: 'h' },
-  { id: 'draw', key: 'p' },
-  { id: 'highlighter', key: 'i' },
-  { id: 'eraser', key: 'e' },
-  { id: 'geo', key: 'r', geo: 'rect' },
-  { id: 'geo', key: 'o', geo: 'ellipse' },
-  { id: 'geo', key: 'd', geo: 'diamond' },
-  { id: 'arrow', key: 'a' },
-  { id: 'text', key: 't' },
-  { id: 'note', key: 'n' },
-  { id: 'frame', key: 'f' },
-  { id: 'image', key: 'u' },
-  { id: 'laser', key: 'l' },
-  { id: 'measure', key: 'm' },
-  { id: 'eyedropper', key: 'c' },
-];
 
 function boot(): void {
   const app = document.getElementById('app');
@@ -89,6 +82,13 @@ function boot(): void {
   // Shape utils must be registered before the first frame, or the renderer
   // falls back to drawing plain outlined boxes.
   registerAllShapeUtils();
+
+  // -- storage backends ----------------------------------------------------
+  // The desktop shell writes real files; a plain browser tab falls back to
+  // IndexedDB so `npm run dev` works without Tauri. The asset store must be
+  // swapped in BEFORE anything captures it (the image provider below does).
+  const fs = isTauri() ? createTauriBoardFs() : createBrowserBoardFs();
+  if (isTauri()) setAssetStore(createAssetStore({ sink: createTauriAssetSink() }));
 
   const theme = createTheme(document.documentElement);
   const store = createStore(createEmptyDoc('Untitled'));
@@ -111,6 +111,7 @@ function boot(): void {
   const toast = createToast(app);
   const editor = createEditor({ store, history, renderer, theme, host, onToast: toast.show });
 
+  // -- tools -------------------------------------------------------------------
   const tools = createToolManager(editor);
   editor.attachTools(tools);
 
@@ -133,6 +134,8 @@ function boot(): void {
   tools.register(createMeasureTool());
   tools.register(createImageTool());
   tools.register(arrowTool);
+  // Registers the tool manager's window key listener. It must come before
+  // the command keymap below so tools get first refusal (see header).
   tools.attach(host);
   tools.setTool('select');
 
@@ -165,15 +168,28 @@ function boot(): void {
   assets.subscribe(() => renderer.invalidate('static'));
   attachImageInput(editor, host);
 
-  mountStylesPanel(editor, host);
-
   // Live tidy: opt-in per frame, re-tidies a frame's contents shortly after
   // you stop editing inside it. Off unless a frame sets liveTidy.
   installLiveTidy(editor);
   // A hidden tab freezes rAF, so a backgrounded animation would otherwise sit
   // unfinished with no undo entry for it.
   installLayoutSettleGuards(store);
-  buildTidyMenu(app, editor);
+
+  // -- board session (gallery, autosave) -----------------------------------------
+  // Created before the chrome so menus can call into it; it does nothing
+  // until start().
+  const a11yRef: { current: A11yHandle | null } = { current: null };
+  const session = createBoardSession({
+    app,
+    host,
+    editor,
+    fs,
+    toast,
+    onSaveState: (s) => a11yRef.current?.announceSaveState(s),
+  });
+
+  // -- chrome --------------------------------------------------------------------
+  mountStylesPanel(editor, host);
 
   // The settings popover (right-click a tool) needs the tool objects to apply
   // saved settings at startup, not just when each tool is first picked.
@@ -184,29 +200,220 @@ function boot(): void {
     arrow: arrowTool,
   };
   mountToolbar(app, editor, tools, shapeTool, { getTool: (id) => toolsById[id] });
-  buildNavBar(app, editor);
-  const hud = createHud(app, renderer, store, editor);
-  wireGlobalKeys(editor, tools, shapeTool, renderer, hud);
+
+  // Exports: a native Save dialog on the desktop, a download in a browser.
+  // Both the menus and the command palette go through this one hook.
+  setCommandHost({
+    setGeoKind: (kind) => shapeTool.setKind(kind),
+    newBoard: () => session.showGallery(),
+    openBoardLibrary: () => session.showGallery(),
+    ...(isTauri() ? { saveFile: (blob: Blob, name: string) => saveViaDialog(blob, name, toast) } : {}),
+  });
+
+  const linkDialog = mountLinkDialog(editor, app);
+  const actions: Partial<EditActions> = {
+    // A real dialog that can link to shapes on the board, not just URLs.
+    addLink: (ids) => linkDialog.open(ids),
+  };
+
+  mountTopbar(app, editor, {
+    actions,
+    onShowBoards: () => void session.showGallery(),
+    onRename: (name) => void session.rename(name),
+  });
+  mountContextMenu(editor, { actions, container: app });
+
+  const panels = mountPanels(app, editor);
+
+  const presentation = mountPresentation(editor, app, {
+    // Presenting is for looking, not editing: hide every piece of chrome.
+    onChange: (s) => app.classList.toggle('is-presenting', s.active),
+  });
+
+  a11yRef.current = mountA11y(editor, {});
+
+  registerAppCommands({ linkDialog, presentation, panels });
+
+  // Ctrl+K palette, ? cheat sheet, and the keymap for every command. Bound
+  // on window, after the tool manager (see header for why the order matters).
+  mountCommandPalette(editor, { parent: app, shortcutTarget: window });
+
+  if (import.meta.env.DEV) {
+    void import('@/dev/perf-hud').then(({ mountPerfHud }) => mountPerfHud(app, editor, { toggleKey: 'F9' }));
+  }
 
   store.setCamera(createCamera(0, 0, 1));
   renderer.start();
-
-  // -- storage -------------------------------------------------------------
-  // The desktop shell writes real files; a plain browser tab falls back to
-  // IndexedDB so `npm run dev` works without Tauri.
-  const fs = isTauri() ? createTauriBoardFs() : createBrowserBoardFs();
-  if (isTauri()) setAssetStore(createAssetStore({ sink: createTauriAssetSink() }));
-
-  const session = createBoardSession({ app, host, editor, fs, toast });
   void session.start();
 
   Object.assign(window as unknown as Record<string, unknown>, {
-    slate: { store, history, renderer, theme, editor, tools, fs, session },
+    slate: { store, history, renderer, theme, editor, tools, fs, session, presentation, panels },
   });
 }
 
 // ---------------------------------------------------------------------------
-// Board session — gallery, open, autosave, crash recovery.
+// Panels — minimap, pages, layers.
+// ---------------------------------------------------------------------------
+
+const PANEL_PREFS_KEY = 'slate.panels.v1';
+
+interface PanelPrefs {
+  minimap: boolean;
+  layers: boolean;
+}
+
+function loadPanelPrefs(): PanelPrefs {
+  const fallback: PanelPrefs = { minimap: true, layers: false };
+  try {
+    const raw = window.localStorage.getItem(PANEL_PREFS_KEY);
+    if (!raw) return fallback;
+    const p = JSON.parse(raw) as Partial<PanelPrefs>;
+    return { minimap: p.minimap ?? fallback.minimap, layers: p.layers ?? fallback.layers };
+  } catch {
+    return fallback;
+  }
+}
+
+function savePanelPrefs(p: PanelPrefs): void {
+  try {
+    window.localStorage.setItem(PANEL_PREFS_KEY, JSON.stringify(p));
+  } catch {
+    // Remembering panel visibility is a convenience; never fail over it.
+  }
+}
+
+export interface Panels {
+  readonly minimapShown: boolean;
+  readonly layersShown: boolean;
+  toggleMinimap(): void;
+  toggleLayers(): void;
+}
+
+function mountPanels(app: HTMLElement, editor: Editor): Panels {
+  const prefs = loadPanelPrefs();
+
+  // Pages: a strip along the bottom centre. Always shown; it is how you
+  // know a board has more than one page at all.
+  mountPages(app, editor);
+
+  // Minimap and layers are created on demand and destroyed when hidden, so a
+  // hidden panel costs nothing per frame.
+  let minimap: MinimapHandle | null = null;
+  const showMinimap = (on: boolean): void => {
+    if (on && !minimap) minimap = mountMinimap(app, editor);
+    if (!on && minimap) {
+      minimap.destroy();
+      minimap = null;
+    }
+  };
+
+  // Layers live in a dock beside the tool rail, clear of the styles panel on
+  // the right.
+  const dock = document.createElement('div');
+  dock.className = 'sl-layers-dock';
+  dock.hidden = true;
+  app.appendChild(dock);
+  let layers: LayersHandle | null = null;
+  const showLayers = (on: boolean): void => {
+    dock.hidden = !on;
+    if (on && !layers) layers = mountLayers(dock, editor, { placement: 'static' });
+    if (!on && layers) {
+      layers.destroy();
+      layers = null;
+    }
+  };
+
+  showMinimap(prefs.minimap);
+  showLayers(prefs.layers);
+
+  return {
+    get minimapShown() {
+      return minimap !== null;
+    },
+    get layersShown() {
+      return layers !== null;
+    },
+    toggleMinimap() {
+      prefs.minimap = minimap === null;
+      showMinimap(prefs.minimap);
+      savePanelPrefs(prefs);
+    },
+    toggleLayers() {
+      prefs.layers = layers === null;
+      showLayers(prefs.layers);
+      savePanelPrefs(prefs);
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// App-level commands (the registry's built-ins cover tools, edit, tidy, view
+// and navigation; these need objects only the host has).
+// ---------------------------------------------------------------------------
+
+function registerAppCommands(deps: {
+    linkDialog: ReturnType<typeof mountLinkDialog>;
+  presentation: ReturnType<typeof mountPresentation>;
+  panels: Panels;
+}): void {
+  const { linkDialog, presentation, panels } = deps;
+  registerCommand({
+    id: 'edit.link',
+    title: 'Link to…',
+    group: 'Edit',
+    shortcut: 'Ctrl+L',
+    keywords: ['link', 'teleport', 'jump', 'hyperlink', 'url', 'reference'],
+    reason: 'Select the shape that should jump somewhere',
+    enabled: (e) => !e.selection.isEmpty,
+    run: (e) => linkDialog.open(e.selection.ids),
+  });
+  registerCommand({
+    id: 'view.present',
+    title: 'Present frames as slides',
+    group: 'View',
+    shortcut: 'F5',
+    keywords: ['slideshow', 'presentation', 'slides', 'frames'],
+    reason: 'Add a frame to present',
+    enabled: (e) => Object.values(e.store.page.shapes).some((s) => s.type === 'frame'),
+    run: () => void presentation.start(),
+  });
+  registerCommand({
+    id: 'view.layers',
+    title: 'Show or hide layers',
+    group: 'View',
+    shortcut: 'Alt+1',
+    keywords: ['layers', 'outline', 'tree', 'z-order'],
+    enabled: () => true,
+    run: () => panels.toggleLayers(),
+  });
+  registerCommand({
+    id: 'view.minimap',
+    title: 'Show or hide minimap',
+    group: 'View',
+    shortcut: 'Alt+2',
+    keywords: ['overview', 'map', 'navigator'],
+    enabled: () => true,
+    run: () => panels.toggleMinimap(),
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Desktop export saving.
+// ---------------------------------------------------------------------------
+
+/**
+ * Hand an export to the native side, which asks where to save it and writes
+ * it there (see save_export in src-tauri/src/lib.rs). The webview itself can
+ * only write inside the board library; this keeps it that way.
+ */
+async function saveViaDialog(blob: Blob, fileName: string, toast: { show(m: string): void }): Promise<void> {
+  const bytes = Array.from(new Uint8Array(await blob.arrayBuffer()));
+  const saved = await invoke<string | null>('save_export', { fileName, bytes });
+  if (saved) toast.show(`Saved ${saved}`);
+}
+
+// ---------------------------------------------------------------------------
+// Board session — gallery, open, rename, autosave, crash recovery.
 // ---------------------------------------------------------------------------
 
 interface SessionOpts {
@@ -215,6 +422,7 @@ interface SessionOpts {
   editor: Editor;
   fs: BoardFs;
   toast: { show(msg: string): void };
+  onSaveState?: (state: SaveState) => void;
 }
 
 function createBoardSession(opts: SessionOpts) {
@@ -236,6 +444,7 @@ function createBoardSession(opts: SessionOpts) {
   app.appendChild(status);
 
   function showSaveState(state: SaveState): void {
+    opts.onSaveState?.(state);
     switch (state.status) {
       case 'saving':
         status.textContent = 'Saving…';
@@ -265,13 +474,26 @@ function createBoardSession(opts: SessionOpts) {
     }
   }
 
+  function startAutosave(): void {
+    autosave = createAutosave({
+      store,
+      fs,
+      // Never write mid-gesture: the document is in an intermediate state.
+      isBusy: () => editor.tools.gesturing,
+      onState: showSaveState,
+    });
+  }
+
+  async function stopAutosave(): Promise<void> {
+    if (!autosave) return;
+    await autosave.flush().catch(() => undefined);
+    autosave.dispose();
+    autosave = null;
+  }
+
   async function openBoard(id: BoardId): Promise<void> {
     // Flush the board we are leaving before touching the next one.
-    if (autosave) {
-      await autosave.flush().catch(() => undefined);
-      autosave.dispose();
-      autosave = null;
-    }
+    await stopAutosave();
 
     let doc = await fs.load(id);
 
@@ -290,14 +512,7 @@ function createBoardSession(opts: SessionOpts) {
     currentBoard = id;
     document.title = `${doc.title} — Slate`;
     editor.zoomToFit();
-
-    autosave = createAutosave({
-      store,
-      fs,
-      // Never write mid-gesture: the document is in an intermediate state.
-      isBusy: () => editor.tools.pointer !== null && document.querySelector('.canvas-host:active') !== null,
-      onState: showSaveState,
-    });
+    startAutosave();
 
     overlay.hidden = true;
     host.focus();
@@ -314,6 +529,28 @@ function createBoardSession(opts: SessionOpts) {
       },
       onError: (err) => toast.show(String((err as Error)?.message ?? err)),
     });
+  }
+
+  /**
+   * Rename the open board: its title, its file name and its library entry.
+   *
+   * fs.rename rewrites the file, which changes its revision token. The
+   * running autosave would then see a revision it did not write and report a
+   * conflict on its next save, so it is flushed first and restarted after.
+   */
+  async function rename(title: string): Promise<void> {
+    const next = title.trim();
+    if (!currentBoard || next === '' || next === store.doc.title) return;
+    await stopAutosave();
+    (store.doc as { title: string }).title = next;
+    document.title = `${next} — Slate`;
+    try {
+      await fs.rename(currentBoard, next);
+    } catch (err) {
+      toast.show(`Could not rename the board file: ${String((err as Error)?.message ?? err)}`);
+    } finally {
+      startAutosave();
+    }
   }
 
   return {
@@ -336,6 +573,7 @@ function createBoardSession(opts: SessionOpts) {
     },
     showGallery,
     openBoard,
+    rename,
     get boardId() {
       return currentBoard;
     },
@@ -345,117 +583,6 @@ function createBoardSession(opts: SessionOpts) {
       gallery?.destroy();
     },
   };
-}
-
-// ---------------------------------------------------------------------------
-// Nav bar — Back / Forward / Find my work.
-// ---------------------------------------------------------------------------
-
-function buildNavBar(app: HTMLElement, editor: Editor): void {
-  const bar = document.createElement('div');
-  bar.className = 'nav-bar';
-
-  const mk = (label: string, title: string, onClick: () => void): HTMLButtonElement => {
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.className = 'nav-btn';
-    b.textContent = label;
-    b.title = title;
-    b.setAttribute('aria-label', title);
-    b.addEventListener('click', onClick);
-    bar.appendChild(b);
-    return b;
-  };
-
-  const back = mk('←', 'Back (Alt+Left)', () => editor.goBack());
-  const fwd = mk('→', 'Forward (Alt+Right)', () => editor.goForward());
-  mk('Find my work', 'Fly to the nearest shapes (Home)', () => editor.findNearestWork());
-  mk('Next cluster', 'Skip what is on screen (Shift+Home)', () =>
-    editor.findNearestWork({ skipVisible: true })
-  );
-  mk('Fit', 'Zoom to fit everything (Shift+1)', () => editor.zoomToFit());
-
-  const crumbs = document.createElement('span');
-  crumbs.className = 'nav-status';
-  bar.appendChild(crumbs);
-
-  const sync = (): void => {
-    back.disabled = !editor.canGoBack();
-    fwd.disabled = !editor.canGoForward();
-    const bl = editor.cameraHistory.backLabel();
-    back.title = bl ? `Back to ${bl} (Alt+Left)` : 'Back (Alt+Left)';
-    crumbs.textContent = editor.nav.length > 1 ? editor.nav.map((n) => n.name).join(' › ') : '';
-  };
-  editor.cameraHistory.subscribe(sync);
-  setInterval(sync, 250);
-  sync();
-
-  app.appendChild(bar);
-}
-
-// ---------------------------------------------------------------------------
-// Tidy menu — temporary; Wave 5's chrome agent owns the real menus.
-// ---------------------------------------------------------------------------
-
-function buildTidyMenu(app: HTMLElement, editor: Editor): void {
-  const wrap = document.createElement('div');
-  wrap.className = 'tidy-menu';
-
-  const toggle = document.createElement('button');
-  toggle.type = 'button';
-  toggle.className = 'nav-btn';
-  toggle.textContent = 'Tidy ▾';
-  toggle.title = 'Tidy up (Ctrl+Shift+T)';
-  toggle.setAttribute('aria-haspopup', 'true');
-  toggle.setAttribute('aria-expanded', 'false');
-  wrap.appendChild(toggle);
-
-  const list = document.createElement('div');
-  list.className = 'tidy-list';
-  list.setAttribute('role', 'menu');
-  list.hidden = true;
-  wrap.appendChild(list);
-
-  const rows: { el: HTMLButtonElement; min: number }[] = [];
-  for (const item of TIDY_MENU) {
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.className = 'tidy-item';
-    b.setAttribute('role', 'menuitem');
-    b.innerHTML = `<span>${item.label}</span>${item.shortcut ? `<kbd>${item.shortcut}</kbd>` : ''}`;
-    b.addEventListener('click', () => {
-      runTidy(editor, item.op);
-      close();
-    });
-    list.appendChild(b);
-    rows.push({ el: b, min: item.minSelection });
-  }
-
-  function open(): void {
-    // Grey out what the current selection is too small for, rather than
-    // letting someone pick "distribute" with two shapes and see nothing.
-    const n = editor.selection.ids.length;
-    for (const r of rows) r.el.disabled = n < r.min;
-    list.hidden = false;
-    toggle.setAttribute('aria-expanded', 'true');
-  }
-  function close(): void {
-    list.hidden = true;
-    toggle.setAttribute('aria-expanded', 'false');
-  }
-
-  toggle.addEventListener('click', () => (list.hidden ? open() : close()));
-  document.addEventListener('pointerdown', (e) => {
-    if (!wrap.contains(e.target as Node)) close();
-  });
-  wrap.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') {
-      close();
-      toggle.focus();
-    }
-  });
-
-  app.appendChild(wrap);
 }
 
 // ---------------------------------------------------------------------------
@@ -475,163 +602,9 @@ function createToast(app: HTMLElement): { show(msg: string): void } {
       el.textContent = msg;
       el.classList.add('is-visible');
       window.clearTimeout(timer);
-      timer = window.setTimeout(() => el.classList.remove('is-visible'), 2200);
+      timer = window.setTimeout(() => el.classList.remove('is-visible'), 2600);
     },
   };
-}
-
-// ---------------------------------------------------------------------------
-// Global keys not owned by a tool.
-// ---------------------------------------------------------------------------
-
-function wireGlobalKeys(
-  editor: Editor,
-  tools: ReturnType<typeof createToolManager>,
-  shapeTool: ReturnType<typeof createShapeTool>,
-  renderer: Renderer,
-  hud: { refresh(): void }
-): void {
-  window.addEventListener('keydown', (e) => {
-    const t = e.target as HTMLElement | null;
-    if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
-    // The styles panel stops propagation at its root, but a capture-phase or
-    // window listener would still see these; typing a hex value must not fire
-    // single-letter tool shortcuts.
-    if (t && typeof t.closest === 'function' && t.closest('.styles-panel')) return;
-
-    const mod = e.ctrlKey || e.metaKey;
-
-    if (mod && e.shiftKey && e.key.toLowerCase() === 't') {
-      runTidy(editor, { kind: 'tidy', strategy: 'auto' });
-      e.preventDefault();
-      return;
-    }
-    if (mod && e.shiftKey && e.key.toLowerCase() === 'l') {
-      runTidy(editor, { kind: 'graph' });
-      e.preventDefault();
-      return;
-    }
-    if (mod && e.key.toLowerCase() === 'z') {
-      if (e.shiftKey) editor.redo();
-      else editor.undo();
-      renderer.invalidate('all');
-      e.preventDefault();
-      return;
-    }
-    if (e.altKey && e.key === 'ArrowLeft') {
-      editor.goBack();
-      e.preventDefault();
-      return;
-    }
-    if (e.altKey && e.key === 'ArrowRight') {
-      editor.goForward();
-      e.preventDefault();
-      return;
-    }
-    if (e.key === 'Home') {
-      editor.findNearestWork({ skipVisible: e.shiftKey });
-      e.preventDefault();
-      return;
-    }
-    if (e.key === 'Escape' && editor.nav.length > 1) {
-      editor.popLevel();
-      e.preventDefault();
-      return;
-    }
-    if (mod) return;
-
-    // Tidy shortcuts. Checked before the single-letter tool keys so that
-    // Alt+A aligns rather than selecting a tool.
-    if (e.altKey) {
-      const alt: Record<string, (typeof TIDY_MENU)[number]['op']> = e.shiftKey
-        ? {
-            h: { kind: 'distribute', axis: 'horizontal', mode: 'gaps' },
-            v: { kind: 'distribute', axis: 'vertical', mode: 'gaps' },
-          }
-        : {
-            a: { kind: 'align', edge: 'left' },
-            d: { kind: 'align', edge: 'right' },
-            w: { kind: 'align', edge: 'top' },
-            s: { kind: 'align', edge: 'bottom' },
-          };
-      const op = alt[e.key.toLowerCase()];
-      if (op) {
-        runTidy(editor, op);
-        e.preventDefault();
-        return;
-      }
-    }
-
-    if (e.shiftKey && e.key === '!') {
-      editor.zoomToFit();
-      e.preventDefault();
-      return;
-    }
-    if (e.shiftKey && e.key === '@') {
-      editor.zoomToSelection();
-      e.preventDefault();
-      return;
-    }
-
-    // Background cycling lives on a key with no tool claim.
-    if (e.key === 'g') {
-      const bg = editor.store.page.background;
-      const next = BG_CYCLE[(BG_CYCLE.indexOf(bg.kind) + 1) % BG_CYCLE.length]!;
-      editor.store.setBackground({ ...bg, kind: next });
-      renderer.invalidate('all');
-      hud.refresh();
-      e.preventDefault();
-      return;
-    }
-    if (e.key === 'k') {
-      const next = editor.theme.effective === 'dark' ? 'light' : 'dark';
-      editor.theme.setMode(next);
-      e.preventDefault();
-      return;
-    }
-
-    const spec = TOOL_KEYS.find((s) => s.key === e.key.toLowerCase());
-    if (spec) {
-      if (spec.geo) shapeTool.setKind(spec.geo);
-      tools.setTool(spec.id);
-      e.preventDefault();
-    }
-  });
-}
-
-// ---------------------------------------------------------------------------
-// Dev HUD — becomes the real perf HUD in Wave 5.
-// ---------------------------------------------------------------------------
-
-function createHud(
-  app: HTMLElement,
-  renderer: Renderer,
-  store: ReturnType<typeof createStore>,
-  editor: Editor
-): { refresh(): void } {
-  const el = document.createElement('div');
-  el.className = 'dev-hud';
-  app.appendChild(el);
-
-  const refresh = (): void => {
-    const cam = store.page.camera;
-    const s = renderer.stats;
-    el.innerHTML = [
-      `<b>${s.fps.toFixed(0)} fps</b> &middot; ${s.frameMs.toFixed(2)} ms`,
-      `${s.visible} / ${s.total} shapes &middot; ${editor.selection.ids.length} selected`,
-      `zoom &times;${formatScale(scaleOf(cam))} &middot; bg ${store.page.background.kind}`,
-      `<span class="dev-hud-keys">G background &middot; K theme &middot; Ctrl+Z undo &middot; Home find work</span>`,
-    ].join('<br>');
-  };
-
-  setInterval(refresh, 250);
-  refresh();
-  return { refresh };
-}
-
-function formatScale(s: number): string {
-  if (s >= 1000 || s < 0.001) return s.toExponential(2);
-  return s.toFixed(s < 1 ? 4 : 2);
 }
 
 boot();
