@@ -626,9 +626,8 @@ export function mountStylesPanel(editor: Editor, host: HTMLElement): StylesPanel
       for (const { name, b } of swatches) {
         b.setAttribute('aria-pressed', String(!mixed && value === `t:${name}`));
       }
-      if (mixed) hex.placeholder = 'Mixed';
-      else if (value !== null && value.startsWith('t:')) hex.placeholder = value.slice(2);
-      else hex.placeholder = '#rrggbb';
+      // A theme colour is shown by its pressed swatch; its token name means nothing to people.
+      hex.placeholder = mixed ? 'Mixed' : 'Custom #rrggbb';
       if (doc.activeElement !== hex) {
         hex.value = !mixed && value !== null && value.startsWith('#') ? value : '';
       }

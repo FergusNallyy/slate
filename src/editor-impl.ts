@@ -39,6 +39,12 @@ export interface EditorOpts {
   /** Attached after construction, because ToolManager needs the Editor itself. */
   tools?: ToolManager;
   onToast?: (message: string) => void;
+  /**
+   * Opens a web/email link outside Slate. Defaults to window.open, which the
+   * desktop webview does not route to the system browser, so the app passes
+   * the opener plugin here.
+   */
+  openExternal?: (href: string) => void | Promise<void>;
 }
 
 // ---------------------------------------------------------------------------
@@ -331,7 +337,11 @@ export function createEditor(opts: EditorOpts): Editor & { attachTools(tools: To
       if (link.kind === 'url') {
         // Opening something external is the user's decision, never ours.
         if (window.confirm(`Open this link?\n\n${link.href}`)) {
-          window.open(link.href, '_blank', 'noopener,noreferrer');
+          const href = link.href;
+          const open = opts.openExternal ?? ((h: string) => void window.open(h, '_blank', 'noopener,noreferrer'));
+          Promise.resolve()
+            .then(() => open(href))
+            .catch(() => editor.toast('Could not open that link'));
         }
         return;
       }

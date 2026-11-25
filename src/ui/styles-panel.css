@@ -147,7 +147,9 @@
 }
 
 .styles-panel .sp-hex {
-  flex: 1 1 96px;
+  /* It sits in a column group: a flex-basis here would set its height. */
+  flex: 0 0 auto;
+  width: 100%;
   font-family: var(--ui-font-mono);
 }
 

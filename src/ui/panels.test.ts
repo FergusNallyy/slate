@@ -16,6 +16,7 @@ import {
   fitMinimap,
   mountMinimap,
   minimapToWorld,
+  dustGrid,
   pickDrawList,
   rectToMinimap,
   viewportWorldRect,
@@ -312,6 +313,17 @@ describe('minimap draw list', () => {
     expect(list).toHaveLength(MINIMAP_MAX_SHAPES);
     const smallestKept = Math.min(...list.map((i) => i.bounds.w));
     expect(smallestKept).toBeGreaterThanOrEqual(2 + 10);
+  });
+
+  it('counts sub-pixel shapes into the pixel under their centre', () => {
+    // 1 world unit = 1 map px, map centred on the origin.
+    const m = { cx: 0, cy: 0, scale: 1, w: 20, h: 10 };
+    const at = (id: string, x: number, y: number): DrawItem => ({ id, bounds: { x, y, w: 0.2, h: 0.2 }, frame: false });
+    const grid = dustGrid([at('a', 0, 0), at('b', 0.3, 0.3), at('c', -10, -5), at('off', 500, 0)], m, 20, 10);
+    expect(grid.length).toBe(200);
+    expect(grid[5 * 20 + 10]).toBe(2); // a and b share the centre pixel
+    expect(grid[0]).toBe(1); // c lands top-left
+    expect(Array.from(grid).reduce((s, n) => s + n, 0)).toBe(3); // off-map dropped
   });
 });
 

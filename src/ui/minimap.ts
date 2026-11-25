@@ -19,10 +19,12 @@
  *
  * Caps (a naive minimap that redraws every shape every frame is slower than
  * the canvas it summarises):
- *  - MINIMAP_MAX_SHAPES = 2000 shapes drawn, LARGEST FIRST by bounding
- *    diagonal, so what gets dropped on a huge board is the dust.
+ *  - MINIMAP_MAX_SHAPES = 2000 shapes drawn as rects, LARGEST FIRST by
+ *    bounding diagonal.
  *  - MINIMAP_MIN_PX = 1: a shape whose longest side maps to under one pixel
- *    contributes nothing visible and is skipped before the sort.
+ *    is not drawn as a rect. It, and anything past the cap, is counted into a
+ *    per-pixel density grid (dustGrid) and painted as a dot instead, so a
+ *    large zoomed-out board still shows where the work is.
  *  - Redraws are throttled: at most one per MINIMAP_MIN_INTERVAL_MS (120ms),
  *    and the wait stretches to 6x the cost of the previous redraw so a slow
  *    board can never spend more than ~1/7 of the main thread here.
@@ -182,6 +184,33 @@ export function pickDrawList(
   return out;
 }
 
+/**
+ * Shapes too small (or too many) to draw individually still have to show up,
+ * or a large board's minimap goes blank. Each one is counted into the map
+ * pixel holding its centre; the caller paints non-empty cells as dots, darker
+ * where more shapes land. Returns a w*h row-major count grid.
+ */
+export function dustGrid(
+  items: Iterable<DrawItem>,
+  m: MinimapMapping,
+  w: number,
+  h: number,
+): Uint16Array {
+  const gw = Math.max(1, Math.floor(w));
+  const gh = Math.max(1, Math.floor(h));
+  const grid = new Uint16Array(gw * gh);
+  for (const it of items) {
+    const p = worldToMinimap(m, { x: it.bounds.x + it.bounds.w / 2, y: it.bounds.y + it.bounds.h / 2 });
+    const x = Math.floor(p.x);
+    const y = Math.floor(p.y);
+    if (x < 0 || y < 0 || x >= gw || y >= gh) continue;
+    const i = y * gw + x;
+    const n = grid[i] ?? 0;
+    if (n < 0xffff) grid[i] = n + 1;
+  }
+  return grid;
+}
+
 // ---------------------------------------------------------------------------
 // Mount
 // ---------------------------------------------------------------------------
@@ -333,6 +362,24 @@ export function mountMinimap(host: HTMLElement, editor: Editor, opts: MinimapOpt
       ctx.clearRect(0, 0, W, H);
       const c = colours();
       const list = pickDrawList(items, mapping.scale);
+      // Everything not drawn as a rect becomes a density dot.
+      if (list.length < items.length) {
+        const kept = new Set(list);
+        const grid = dustGrid(
+          items.filter((it) => !kept.has(it)),
+          mapping,
+          W,
+          H,
+        );
+        const gw = Math.max(1, Math.floor(W));
+        ctx.fillStyle = c.fill;
+        for (let i = 0; i < grid.length; i++) {
+          const n = grid[i] ?? 0;
+          if (n === 0) continue;
+          ctx.globalAlpha = Math.min(0.9, 0.35 + n * 0.08);
+          ctx.fillRect(i % gw, Math.floor(i / gw), 1, 1);
+        }
+      }
       for (const it of list) {
         const r = rectToMinimap(mapping, it.bounds);
         // At least 1px so thin lines survive.
