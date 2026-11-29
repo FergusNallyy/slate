@@ -368,6 +368,29 @@ describe('mountStylesPanel', () => {
     panel.dispose();
   });
 
+  it('pressing the Style chip reopens the panel without reaching the canvas', () => {
+    const f = setup();
+    f.setSelection([addNote(f.store)]);
+    const host = document.createElement('div');
+    document.body.append(host);
+    // Stands in for the tool manager: a press that reaches the host would
+    // deselect and hide the chip before its click fires.
+    let canvasPresses = 0;
+    host.addEventListener('pointerdown', () => canvasPresses++);
+    const panel = mountStylesPanel(f.editor, host);
+    host.querySelector<HTMLButtonElement>('.sp-close')!.click();
+    const chip = host.querySelector<HTMLButtonElement>('.sp-reopen')!;
+    expect(panel.el.hidden).toBe(true);
+    expect(chip.hidden).toBe(false);
+
+    chip.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+    expect(canvasPresses).toBe(0);
+    chip.click();
+    expect(panel.el.hidden).toBe(false);
+    expect(chip.hidden).toBe(true);
+    panel.dispose();
+  });
+
   it('shows only the intersection of controls for a note and an arrow', () => {
     const f = setup();
     const n = addNote(f.store);

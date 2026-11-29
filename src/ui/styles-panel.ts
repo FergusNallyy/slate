@@ -884,6 +884,10 @@ export function mountStylesPanel(editor: Editor, host: HTMLElement): StylesPanel
   root.addEventListener('pointerdown', stop);
   root.addEventListener('keydown', stop);
   root.addEventListener('wheel', stop);
+  // The reopen chip lives in the canvas host too: without this, pressing it
+  // reads as a click on empty canvas, clears the selection and hides the chip
+  // before its click can fire.
+  reopen.addEventListener('pointerdown', stop);
 
   const unsubscribers = [
     editor.selection.subscribe(schedule),
@@ -926,6 +930,7 @@ export function mountStylesPanel(editor: Editor, host: HTMLElement): StylesPanel
       root.removeEventListener('pointerdown', stop);
       root.removeEventListener('keydown', stop);
       root.removeEventListener('wheel', stop);
+      reopen.removeEventListener('pointerdown', stop);
       reopen.remove();
       root.remove();
     },
