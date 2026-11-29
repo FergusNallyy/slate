@@ -4,6 +4,14 @@ An infinite-canvas whiteboard for Windows. You can pan and zoom as far as you li
 
 Built with [Tauri 2](https://tauri.app) and TypeScript, without a UI framework. The canvas renderer, ink engine and layout code are all written for this project.
 
+## Download
+
+Get the latest Windows installer (`Slate_<version>_x64-setup.exe`) from the [Releases page](https://github.com/FergusNallyy/slate/releases/latest) and run it. Slate installs for your user account only and adds a Start-menu entry. To remove it, go to **Settings → Apps → Installed apps**.
+
+The installer isn't code-signed, so Windows SmartScreen may say "Windows protected your PC". Click **More info → Run anyway**.
+
+Requires Windows 10 or 11 with WebView2, which Windows 11 already includes; the installer fetches it if it's missing. Your boards are saved in `Documents\Whiteboards` and are not touched by installing, updating or uninstalling.
+
 ## Features
 
 **Canvas**
